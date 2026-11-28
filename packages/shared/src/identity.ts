@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-/** Roles existentes en Profile. OWNER sólo lo asigna el backend durante el onboarding. */
+/** Roles de la plataforma. ADMIN es global; OWNER pertenece a un único negocio. */
 export const ROLES = ['OWNER', 'ADMIN'] as const;
 export type Role = (typeof ROLES)[number];
 
-/** Matriz de permisos: OWNER/ADMIN configuran y eliminan clientes; todos dan de alta y editan clientes y turnos. */
+/** Todos los permisos operativos pertenecen exclusivamente al OWNER del negocio. */
 export const PERMISSIONS = {
   'business:update': ['OWNER'],
   'services:read': ['OWNER'],
@@ -14,15 +14,11 @@ export const PERMISSIONS = {
   'slots:read': ['OWNER'],
   'customers:read': ['OWNER'],
   'customers:write': ['OWNER'],
-  // Baja definitiva: sólo quienes administran el negocio.
+  // Baja definitiva: el OWNER es quien administra la operación.
   'customers:delete': ['OWNER'],
   'appointments:read': ['OWNER'],
   'appointments:write': ['OWNER'],
   'risk:explain': ['OWNER'],
-  'platform:businesses:read': ['ADMIN'],
-  'platform:businesses:write': ['ADMIN'],
-  'platform:owners:read': ['ADMIN'],
-  'platform:owners:write': ['ADMIN'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -38,6 +34,14 @@ export interface AuthContext {
   businessId: string;
   timezone: string;
   role: Role;
+  platformAdmin: false;
+}
+
+export interface PlatformAdminContext {
+  userId: string;
+  email: string | null;
+  role: 'ADMIN';
+  platformAdmin: true;
 }
 
 export interface BusinessDto {
@@ -95,19 +99,36 @@ export interface ProfileDto {
 export type MeResponse =
   | {
       onboarded: true;
+      platformAdmin: false;
+      accountDisabled: false;
       user: { id: string; email: string | null };
       profile: ProfileDto;
       business: BusinessDto;
     }
   | {
-      platformAdmin: true;
       onboarded: false;
+      platformAdmin: true;
+      accountDisabled: false;
       user: { id: string; email: string | null };
       profile: ProfileDto;
+      business: null;
     }
-  | { onboarded: false; user: { id: string; email: string | null } };
+  | {
+      onboarded: false;
+      platformAdmin: false;
+      accountDisabled: true;
+      user: { id: string; email: string | null };
+      profile: ProfileDto;
+      business: BusinessDto;
+    }
+  | {
+      onboarded: false;
+      platformAdmin: false;
+      accountDisabled: false;
+      user: { id: string; email: string | null };
+    };
 
-export const timezone = z
+const timezone = z
   .string()
   .min(1)
   .refine(
@@ -121,14 +142,6 @@ export const timezone = z
     },
     { message: 'Zona horaria IANA inválida' },
   );
-
-/** POST /api/onboarding */
-export const onboardingSchema = z.object({
-  businessName: z.string().trim().min(2).max(120),
-  timezone: timezone.default('America/Argentina/Buenos_Aires'),
-  fullName: z.string().trim().min(1).max(120).optional(),
-});
-export type OnboardingRequest = z.input<typeof onboardingSchema>;
 
 /** PATCH /api/business */
 export const updateBusinessSchema = z

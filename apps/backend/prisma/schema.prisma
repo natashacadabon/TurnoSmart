@@ -108,7 +108,6 @@ model Business {
   createdAt                   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   profiles                    Profile[]
-  ownerInvitations            OwnerInvitation[]
   customers                   Customer[]
   services                    Service[]
   availabilityRules           AvailabilityRule[]
@@ -117,6 +116,7 @@ model Business {
   riskScores                  RiskScore[]
   reminders                   Reminder[]
   notifications               Notification[]
+  ownerInvitations            OwnerInvitation[]
 
   @@map("businesses")
 }
@@ -127,8 +127,8 @@ model Profile {
   businessId        String?            @map("business_id") @db.Uuid
   email             String
   fullName          String?            @map("full_name")
-  role              ProfileRole        @default(OWNER)
   active            Boolean            @default(true)
+  role              ProfileRole        @default(OWNER)
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   business          Business?          @relation(fields: [businessId], references: [id], onDelete: Cascade)
@@ -141,18 +141,18 @@ model Profile {
 }
 
 model OwnerInvitation {
-  id          String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  businessId  String                 @map("business_id") @db.Uuid
-  email       String
-  tokenHash   String                 @unique @map("token_hash")
-  status      OwnerInvitationStatus  @default(PENDING)
-  expiresAt   DateTime               @map("expires_at") @db.Timestamptz(3)
-  acceptedAt  DateTime?              @map("accepted_at") @db.Timestamptz(3)
-  revokedAt   DateTime?              @map("revoked_at") @db.Timestamptz(3)
-  createdById String                 @map("created_by_id") @db.Uuid
-  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
-  business    Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  id         String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String                 @map("business_id") @db.Uuid
+  email      String
+  fullName   String?                @map("full_name")
+  tokenHash  String                 @unique @map("token_hash")
+  status     OwnerInvitationStatus  @default(PENDING)
+  expiresAt  DateTime               @map("expires_at") @db.Timestamptz(3)
+  acceptedAt DateTime?              @map("accepted_at") @db.Timestamptz(3)
+  revokedAt  DateTime?              @map("revoked_at") @db.Timestamptz(3)
+  createdAt  DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  business   Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   @@index([businessId, status])
   @@index([email, status])
@@ -346,7 +346,7 @@ model NotificationRead {
   profileId      String       @map("profile_id") @db.Uuid
   readAt         DateTime     @default(now()) @map("read_at") @db.Timestamptz(3)
   notification   Notification @relation(fields: [notificationId, businessId], references: [id, businessId], onDelete: Cascade)
-  profile        Profile      @relation(fields: [profileId, businessId], references: [id, businessId], onDelete: Cascade)
+  profile        Profile      @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
   @@id([notificationId, profileId])
   @@index([businessId, profileId, notificationId], map: "notification_reads_profile_idx")

@@ -30,11 +30,14 @@ export function authenticate(verifier: TokenVerifier): RequestHandler {
     next();
   };
 }
-
 /** Resuelve negocio y rol desde Profile. El negocio nunca se toma del request. */
 export function requireProfile(identity: IdentityRepository): RequestHandler {
   return async (req, _res, next) => {
     if (!req.user) throw new AppError('UNAUTHENTICATED', 'Falta el token de acceso');
+    const platformAdmin = await identity.findPlatformAdmin(req.user.id);
+    if (platformAdmin) {
+      throw new AppError('FORBIDDEN', 'ADMIN solo puede operar desde el panel global');
+    }
     const found = await identity.findProfileWithBusiness(req.user.id);
     if (!found)
       throw new AppError('PROFILE_REQUIRED', 'La cuenta todavía no tiene negocio asociado');
@@ -44,6 +47,22 @@ export function requireProfile(identity: IdentityRepository): RequestHandler {
       businessId: found.business.id,
       timezone: found.business.timezone,
       role: found.profile.role,
+      platformAdmin: false,
+    };
+    next();
+  };
+}
+/** Resuelve exclusivamente el ADMIN global. No crea contexto de negocio. */
+export function requirePlatformAdmin(identity: IdentityRepository): RequestHandler {
+  return async (req, _res, next) => {
+    if (!req.user) throw new AppError('UNAUTHENTICATED', 'Falta el token de acceso');
+    const platformAdmin = await identity.findPlatformAdmin(req.user.id);
+    if (!platformAdmin) throw new AppError('FORBIDDEN', 'Se requiere ADMIN global');
+    req.platformAdmin = {
+      userId: req.user.id,
+      email: req.user.email,
+      role: 'ADMIN',
+      platformAdmin: true,
     };
     next();
   };
@@ -51,21 +70,9 @@ export function requireProfile(identity: IdentityRepository): RequestHandler {
 
 export function requirePermission(permission: Permission): RequestHandler {
   return (req, _res, next) => {
-    if (!req.auth) throw new AppError('UNAUTHENTICATED', 'Falta el token de acceso');
+    if (!req.auth) throw new AppError('FORBIDDEN', 'Se requiere un OWNER operativo');
     if (!can(req.auth.role, permission))
       throw new AppError('FORBIDDEN', 'No tiene permisos para esta operación');
-    next();
-  };
-}
-
-/** Autoriza exclusivamente al ADMIN global, cuyo perfil no tiene negocio asociado. */
-export function requirePlatformAdmin(identity: IdentityRepository): RequestHandler {
-  return async (req, _res, next) => {
-    if (!req.user) throw new AppError('UNAUTHENTICATED', 'Falta el token de acceso');
-    const profile = await identity.findProfile(req.user.id);
-    if (!profile || profile.role !== 'ADMIN' || profile.businessId !== null || !profile.active)
-      throw new AppError('FORBIDDEN', 'Solo un administrador global puede acceder');
-    req.platformAdmin = { userId: req.user.id, email: req.user.email };
     next();
   };
 }

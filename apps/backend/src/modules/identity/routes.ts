@@ -15,12 +15,7 @@ import {
 } from '../../middleware/auth.js';
 import { AppError } from '../../lib/errors.js';
 import { omitUndefined, parse } from '../../lib/http.js';
-import type {
-  BusinessRecord,
-  IdentityRepository,
-  ProfileRecord,
-  ProfileWithBusiness,
-} from './repository.js';
+import type { BusinessRecord, IdentityRepository, ProfileWithBusiness } from './repository.js';
 import { renderAppointmentEmail } from '../notifications/email-templates.js';
 
 const toBusinessDto = (b: BusinessRecord): BusinessDto => ({
@@ -32,20 +27,13 @@ const toBusinessDto = (b: BusinessRecord): BusinessDto => ({
 
 function toMe(
   user: { id: string; email: string | null },
-  profile: ProfileRecord | null,
   found: ProfileWithBusiness | null,
 ): MeResponse {
-  if (profile?.role === 'ADMIN' && profile.businessId === null && profile.active) {
-    return {
-      platformAdmin: true,
-      onboarded: false,
-      user,
-      profile: { id: profile.id, fullName: profile.fullName, role: profile.role },
-    };
-  }
-  if (!found) return { onboarded: false, user };
+  if (!found) return { onboarded: false, platformAdmin: false, accountDisabled: false, user };
   return {
     onboarded: true,
+    platformAdmin: false,
+    accountDisabled: false,
     user,
     profile: { id: found.profile.id, fullName: found.profile.fullName, role: found.profile.role },
     business: toBusinessDto(found.business),
@@ -60,16 +48,42 @@ export function identityRouter(deps: {
   const auth = authenticate(deps.verifier);
 
   router.get('/me', auth, async (req, res) => {
-    const profile = await deps.identity.findProfile(req.user!.id);
+    const admin = await deps.identity.findPlatformAdmin(req.user!.id);
+    if (admin) {
+      res.json({
+        onboarded: false,
+        platformAdmin: true,
+        accountDisabled: false,
+        user: req.user!,
+        profile: { id: admin.id, fullName: admin.fullName, role: admin.role },
+        business: null,
+      });
+      return;
+    }
     const found = await deps.identity.findProfileWithBusiness(req.user!.id);
-    res.json(toMe(req.user!, profile, found));
+    if (!found) {
+      const account = await deps.identity.findOwnerAccount(req.user!.id);
+      if (account) {
+        res.json({
+          onboarded: false,
+          platformAdmin: false,
+          accountDisabled: true,
+          user: req.user!,
+          profile: {
+            id: account.profile.id,
+            fullName: account.profile.fullName,
+            role: account.profile.role,
+          },
+          business: toBusinessDto(account.business),
+        });
+        return;
+      }
+    }
+    res.json(toMe(req.user!, found));
   });
 
   router.post('/onboarding', auth, async (_req, _res) => {
-    throw new AppError(
-      'FORBIDDEN',
-      'Las cuentas OWNER se crean únicamente mediante una invitación de plataforma',
-    );
+    throw new AppError('FORBIDDEN', 'El alta de OWNER requiere una invitación emitida por ADMIN');
   });
 
   router.patch(

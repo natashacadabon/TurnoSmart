@@ -71,7 +71,12 @@ export class AppointmentService {
     const startsAt = new Date(input.startsAt);
     const current = await this.appointments.findById(businessId, id);
     if (!current) throw notFound('Turno');
-    const risk = await this.calculateRiskScore(businessId, current.customerId, startsAt);
+    const risk = await this.calculateRiskScore(
+      businessId,
+      current.customerId,
+      startsAt,
+      current.confirmationStatus === 'CONFIRMED',
+    );
     const result = await this.appointments.rescheduleAtomically(
       businessId,
       id,
@@ -120,12 +125,15 @@ export class AppointmentService {
     businessId: string,
     customerId: string,
     startsAt: Date,
+    confirmed = false,
   ): Promise<RiskScoreValues> {
-    const history = await this.appointments.customerStats(businessId, customerId, startsAt);
-    return calculateNoShowRisk({
-      startsAt,
-      now: this.clock(),
-      history,
-    });
+    return this.appointments.customerStats(businessId, customerId, startsAt).then((history) =>
+      calculateNoShowRisk({
+        startsAt,
+        now: this.clock(),
+        history,
+        confirmed,
+      }),
+    );
   }
 }

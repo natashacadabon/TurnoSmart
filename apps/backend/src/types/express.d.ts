@@ -1,4 +1,4 @@
-import type { AuthContext } from '@turnosmart/shared';
+import type { AuthContext, PlatformAdminContext } from '@turnosmart/shared';
 
 declare global {
   namespace Express {
@@ -8,8 +8,8 @@ declare global {
       user?: { id: string; email: string | null };
       /** Contexto de negocio resuelto desde Profile. */
       auth?: AuthContext;
-      /** Contexto global de plataforma; nunca contiene businessId operativo. */
-      platformAdmin?: { userId: string; email: string | null };
+      /** Contexto global resuelto exclusivamente por requirePlatformAdmin. */
+      platformAdmin?: PlatformAdminContext;
     }
   }
 }

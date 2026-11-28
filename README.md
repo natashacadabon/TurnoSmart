@@ -8,7 +8,7 @@ La descripción corresponde al código actual del repositorio. La activación y 
 
 | Área                 | Funcionalidad disponible en el código                                                                                                                                                                                                                             |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identidad y clientes | Inicio y cierre de sesión con Supabase Auth, administración global de negocios y OWNERS, configuración del negocio, alta, edición, búsqueda y baja de clientes sin turnos.                                                                                        |
+| Identidad y clientes | Inicio y cierre de sesión con Supabase Auth, administración global ADMIN, onboarding e invitación de OWNERS, configuración de nombre y zona horaria, alta, edición, búsqueda y baja de clientes sin turnos.                                                       |
 | Servicios y horarios | Catálogo con búsqueda, estados y paginación local; disponibilidad semanal visual con edición en modal y consulta de slots colapsable. Cada negocio tiene una agenda y una grilla de comienzos cada 15 minutos desde la apertura de cada franja.                   |
 | Agenda y turnos      | Vistas de día, semana y mes, alta, edición de notas, confirmación, cancelación, reprogramación, cierre, registro de ausencias e historial. La API vuelve a validar el horario dentro de la transacción.                                                           |
 | Riesgo               | Score heurístico persistido y explicación bajo demanda con Gemini cuando se configura su clave.                                                                                                                                                                   |
@@ -51,14 +51,16 @@ npm run prisma:generate --workspace=apps/backend
 npm run prisma:migrate --workspace=apps/backend
 ```
 
-6. Crear y confirmar una cuenta Auth y aceptarla mediante una invitación de OWNER. El ADMIN global crea el negocio y genera el enlace desde `/admin`. También se puede usar el [seed de desarrollo](apps/backend/prisma/README.md) con una base autorizada.
+6. Iniciar sesión con ADMIN para crear un negocio e invitar a su OWNER desde el panel global. El OWNER acepta el token desde `/onboarding`. También se puede usar el [seed de desarrollo](apps/backend/prisma/README.md) con una base autorizada.
 7. En terminales separadas, ejecutar `npm run dev:backend` y `npm run dev:frontend`. Ambos comandos compilan `packages/shared`.
 
 Configurar `GEMINI_API_KEY` para habilitar las explicaciones. La [guía de operación](docs/operations.md#notificaciones-de-turnos) cubre los modos de correo, los enlaces firmados y el cron. Las claves privadas se configuran en el backend o en los almacenes de secretos del entorno.
 
 | Ruta                                                     | Uso                                                                             |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `/login`, `/admin`, `/owner/invitations/accept`          | Acceso, administración global y aceptación de invitaciones OWNER.               |
+| `/login`, `/onboarding`                                  | Acceso y aceptación de invitaciones de OWNER.                                   |
+| `/register`, `/forgot-password`, `/reset-password`       | Cuenta para el invitado, verificación de correo y recuperación de contraseña.   |
+| `/auth/callback`                                         | Destino de los enlaces de correo de Supabase Auth (vencidos o inválidos).       |
 | `/`, `/appointments/[id]`                                | Agenda y detalle de turno.                                                      |
 | `/customers`, `/services`, `/settings`, `/notifications` | Clientes, servicios y disponibilidad, configuración y centro de notificaciones. |
 | `/turno/gestionar`                                       | Página pública que requiere un enlace válido para operar sobre un turno.        |
@@ -85,7 +87,6 @@ Para configurar Preview o Production y comprobar el backend seleccionado, consul
 - [Arquitectura](docs/architecture.md)
 - [Contratos generales de la API](docs/contracts.md) y [servicios, disponibilidad y slots](docs/api-services-availability.md)
 - [Operación y recorrido de demo](docs/operations.md)
-- [Guion FINAL-09 de ensayo grupal](docs/final-09-ensayo.md)
 - [Notificaciones de turnos](docs/notifications-plan.md)
 - [Backlog](docs/backlog.md) y [costos](docs/costs.md)
 - [Backend](apps/backend/README.md), [frontend](apps/frontend/README.md) y [contratos compartidos](packages/shared/README.md)

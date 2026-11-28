@@ -143,7 +143,7 @@ describe('clientes', () => {
 describe('baja de clientes', () => {
   let ctx: ReturnType<typeof buildTestApp>;
   let owner: { Authorization: string };
-  let otherOwnerAuth: { Authorization: string };
+  let admin: { Authorization: string };
   let otherOwner: { Authorization: string };
 
   beforeEach(() => {
@@ -153,10 +153,10 @@ describe('baja de clientes', () => {
     const s = ctx.verifier.addUser();
     const x = ctx.verifier.addUser();
     ctx.identity.addMember(o.id, businessId, 'OWNER');
-    ctx.identity.addMember(s.id, businessId, 'OWNER');
+    ctx.identity.addMember(s.id, businessId, 'ADMIN');
     ctx.identity.addMember(x.id, randomUUID(), 'OWNER');
     owner = { Authorization: `Bearer ${o.token}` };
-    otherOwnerAuth = { Authorization: `Bearer ${s.token}` };
+    admin = { Authorization: `Bearer ${s.token}` };
     otherOwner = { Authorization: `Bearer ${x.token}` };
   });
 
@@ -171,11 +171,12 @@ describe('baja de clientes', () => {
     expect((await request(ctx.app).delete(`/api/customers/${id}`).set(owner)).status).toBe(404);
   });
 
-  it('un OWNER puede eliminar un cliente sin turnos', async () => {
+  it('ADMIN global no puede eliminar (403) y el cliente sigue existiendo', async () => {
     const id = await create('Protegido');
-    const res = await request(ctx.app).delete(`/api/customers/${id}`).set(otherOwnerAuth);
-    expect(res.status).toBe(204);
-    expect(ctx.customers.rows).toHaveLength(0);
+    const res = await request(ctx.app).delete(`/api/customers/${id}`).set(admin);
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('FORBIDDEN');
+    expect(ctx.customers.rows).toHaveLength(1);
   });
 
   it('otro negocio no puede eliminarlo (404)', async () => {

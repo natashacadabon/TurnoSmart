@@ -25,16 +25,16 @@ let businessId: string;
 let otherId: string;
 let owner: { Authorization: string };
 let other: { Authorization: string };
-let staff: { Authorization: string };
+let admin: { Authorization: string };
 
-async function member(id: string, role: 'OWNER' | 'STAFF') {
+async function member(id: string) {
   const user = ctx.verifier.addUser();
   await prisma.profile.create({
     data: {
       id: user.id,
       businessId: id,
       email: `${user.id}@test.local`,
-      role: role === 'STAFF' ? 'OWNER' : role,
+      role: 'OWNER',
     },
   });
   return { Authorization: `Bearer ${user.token}` };
@@ -69,9 +69,18 @@ beforeEach(async () => {
   const second = await prisma.business.create({ data: { name: 'B04 other', timezone: 'UTC' } });
   otherId = second.id;
   createdBusinesses.push(otherId);
-  owner = await member(businessId, 'OWNER');
-  other = await member(otherId, 'OWNER');
-  staff = await member(businessId, 'STAFF');
+  owner = await member(businessId);
+  other = await member(otherId);
+  const globalAdmin = ctx.verifier.addUser();
+  await prisma.profile.create({
+    data: {
+      id: globalAdmin.id,
+      businessId: null,
+      email: `${globalAdmin.id}@test.local`,
+      role: 'ADMIN',
+    },
+  });
+  admin = { Authorization: `Bearer ${globalAdmin.token}` };
 });
 afterAll(async () => {
   await prisma.business.deleteMany({ where: { id: { in: createdBusinesses } } });
@@ -90,8 +99,8 @@ describe('B04 API + PostgreSQL', () => {
     // Solo los horarios iniciales. Los turnos de prueba no deben impedir editar la semana.
     const data = { ...fixtures, appointments: [] };
     await seedDomain(prisma, data, profiles);
-    const headers = await member(edited!.id, 'OWNER');
-    const closedHeaders = await member(closed!.id, 'OWNER');
+    const headers = await member(edited!.id);
+    const closedHeaders = await member(closed!.id);
     const editedRules = [
       { ...rule, startTime: '09:00', endTime: '12:00' },
       { ...rule, startTime: '14:00', endTime: '20:00' },
@@ -119,8 +128,9 @@ describe('B04 API + PostgreSQL', () => {
     expect(first.status).toBe(200);
     const row = (await repository.list(businessId)).rules[0]!;
     expect(row.startTime.toISOString()).toBe('1970-01-01T09:00:00.000Z');
-    expect((await request(ctx.app).get(path).set(staff)).body).toEqual(first.body);
-    expect((await request(ctx.app).put(path).set(staff).send({ rules: [] })).status).toBe(403);
+    expect((await request(ctx.app).get(path).set(owner)).body).toEqual(first.body);
+    expect((await request(ctx.app).get(path).set(admin)).status).toBe(403);
+    expect((await request(ctx.app).put(path).set(admin).send({ rules: [] })).status).toBe(403);
     expect((await request(ctx.app).get(path).set(other)).body.data.rules).toEqual([]);
     await repository.replace(otherId, [{ ...rule, active: false }]);
     await repository.replace(businessId, [{ ...rule, active: false }]);

@@ -1,13 +1,12 @@
 'use client';
 
 import AddBusinessRoundedIcon from '@mui/icons-material/AddBusinessRounded';
+import BlockRoundedIcon from '@mui/icons-material/BlockRounded';
+import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
-import DomainRoundedIcon from '@mui/icons-material/DomainRounded';
+import EmailRoundedIcon from '@mui/icons-material/EmailRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
-import MailOutlineRoundedIcon from '@mui/icons-material/MailOutlineRounded';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
-import SendRoundedIcon from '@mui/icons-material/SendRounded';
-import ToggleOnRoundedIcon from '@mui/icons-material/ToggleOnRounded';
 import {
   Alert,
   Box,
@@ -16,68 +15,38 @@ import {
   CardContent,
   Chip,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Divider,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
-  Snackbar,
+  IconButton,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useMemo, useState } from 'react';
-import type { OwnerInvitationDto, PlatformBusinessDto, PlatformOwnerDto } from '@turnosmart/shared';
-import { api, errorMessage } from '@/lib/api';
+import type { AdminBusinessDto, OwnerInvitationDto } from '@turnosmart/shared';
+import { useEffect, useState } from 'react';
+import { AuthLayout } from '@/components/AuthLayout';
 import { useAuth } from '@/components/AuthProvider';
-import { Brand, NameAvatar } from '@/components/ui';
-import { softDangerButtonSx } from '@/components/ui';
+import { api, errorMessage } from '@/lib/api';
+import { DEFAULT_TIMEZONE } from '@/lib/timezones';
 
-type DialogKind = 'business' | 'invitation' | null;
-
-export default function AdminPage() {
-  const { status, me, signOut } = useAuth();
-  const [businesses, setBusinesses] = useState<PlatformBusinessDto[]>([]);
-  const [selectedId, setSelectedId] = useState('');
-  const [owners, setOwners] = useState<PlatformOwnerDto[]>([]);
+export default function PlatformAdminPage() {
+  const { me, status, signOut } = useAuth();
+  const [businesses, setBusinesses] = useState<AdminBusinessDto[]>([]);
+  const [selected, setSelected] = useState<AdminBusinessDto | null>(null);
   const [invitations, setInvitations] = useState<OwnerInvitationDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<DialogKind>(null);
   const [businessName, setBusinessName] = useState('');
-  const [businessTimezone, setBusinessTimezone] = useState('America/Argentina/Buenos_Aires');
   const [ownerEmail, setOwnerEmail] = useState('');
-  const [expiresInDays, setExpiresInDays] = useState('7');
-  const [lastInviteUrl, setLastInviteUrl] = useState<string | null>(null);
+  const [ownerName, setOwnerName] = useState('');
+  const [token, setToken] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const selectedBusiness = useMemo(
-    () => businesses.find((business) => business.id === selectedId) ?? null,
-    [businesses, selectedId],
-  );
-  const isAdmin = Boolean(me && 'platformAdmin' in me && me.platformAdmin);
-
-  async function loadBusinesses(selectFirst = false) {
+  async function loadBusinesses() {
     setLoading(true);
     try {
-      const rows = await api<PlatformBusinessDto[]>('/api/platform/businesses');
+      const rows = await api<AdminBusinessDto[]>('/api/admin/businesses');
       setBusinesses(rows);
-      setSelectedId((current) =>
-        selectFirst || !current || !rows.some((business) => business.id === current)
-          ? (rows[0]?.id ?? '')
-          : current,
-      );
+      setSelected((current) => rows.find((row) => row.id === current?.id) ?? rows[0] ?? null);
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -86,69 +55,40 @@ export default function AdminPage() {
     }
   }
 
-  async function loadDetails(businessId: string) {
-    if (!businessId) {
-      setOwners([]);
-      setInvitations([]);
-      return;
-    }
-    setDetailLoading(true);
+  async function loadInvitations(business: AdminBusinessDto) {
     try {
-      const [ownerRows, invitationRows] = await Promise.all([
-        api<PlatformOwnerDto[]>(`/api/platform/businesses/${businessId}/owners`),
-        api<OwnerInvitationDto[]>(`/api/platform/businesses/${businessId}/invitations`),
-      ]);
-      setOwners(ownerRows);
-      setInvitations(invitationRows);
-      setError(null);
+      setInvitations(
+        await api<OwnerInvitationDto[]>(`/api/admin/businesses/${business.id}/invitations`),
+      );
     } catch (err) {
       setError(errorMessage(err));
-    } finally {
-      setDetailLoading(false);
     }
   }
 
   useEffect(() => {
-    if (status === 'signedIn' && isAdmin) void Promise.resolve().then(() => loadBusinesses(true));
-  }, [status, isAdmin]);
+    if (status !== 'signedIn' || !me?.platformAdmin) return;
+    const timer = window.setTimeout(() => void loadBusinesses(), 0);
+    return () => window.clearTimeout(timer);
+  }, [status, me?.platformAdmin]);
 
   useEffect(() => {
-    if (status === 'signedIn' && isAdmin)
-      void Promise.resolve().then(() => loadDetails(selectedId));
-  }, [status, isAdmin, selectedId]);
+    if (!selected) return;
+    const timer = window.setTimeout(() => void loadInvitations(selected), 0);
+    return () => window.clearTimeout(timer);
+  }, [selected]);
+
+  if (status !== 'signedIn' || !me?.platformAdmin) return null;
 
   async function createBusiness() {
     setSaving(true);
+    setError(null);
     try {
-      const created = await api<PlatformBusinessDto>('/api/platform/businesses', {
+      await api<AdminBusinessDto>('/api/admin/businesses', {
         method: 'POST',
-        body: { name: businessName, timezone: businessTimezone },
+        body: { name: businessName, timezone: DEFAULT_TIMEZONE },
       });
-      setBusinesses((rows) => [...rows, created]);
-      setSelectedId(created.id);
       setBusinessName('');
-      setDialog(null);
-      setNotice('Negocio creado. Ahora podés invitar a su OWNER.');
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function toggleBusiness() {
-    if (!selectedBusiness) return;
-    setSaving(true);
-    try {
-      const updated = await api<PlatformBusinessDto>(
-        `/api/platform/businesses/${selectedBusiness.id}`,
-        {
-          method: 'PATCH',
-          body: { active: !selectedBusiness.active },
-        },
-      );
-      setBusinesses((rows) => rows.map((row) => (row.id === updated.id ? updated : row)));
-      setNotice(updated.active ? 'Negocio activado.' : 'Negocio desactivado.');
+      await loadBusinesses();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -157,21 +97,19 @@ export default function AdminPage() {
   }
 
   async function inviteOwner() {
-    if (!selectedBusiness) return;
+    if (!selected) return;
     setSaving(true);
+    setError(null);
+    setToken(null);
     try {
       const invitation = await api<OwnerInvitationDto>(
-        `/api/platform/businesses/${selectedBusiness.id}/invitations`,
-        {
-          method: 'POST',
-          body: { email: ownerEmail, expiresInDays: Number(expiresInDays) },
-        },
+        `/api/admin/businesses/${selected.id}/invitations`,
+        { method: 'POST', body: { email: ownerEmail, fullName: ownerName || undefined } },
       );
-      setInvitations((rows) => [invitation, ...rows]);
-      setLastInviteUrl(invitation.inviteUrl ?? null);
       setOwnerEmail('');
-      setDialog(null);
-      setNotice('Invitación creada. Copiá el enlace para enviárselo al OWNER.');
+      setOwnerName('');
+      setToken(invitation.token ?? null);
+      await loadInvitations(selected);
       await loadBusinesses();
     } catch (err) {
       setError(errorMessage(err));
@@ -180,478 +118,333 @@ export default function AdminPage() {
     }
   }
 
-  async function invitationAction(id: string, action: 'resend' | 'revoke') {
+  async function toggleBusiness() {
+    if (!selected) return;
+    setSaving(true);
     try {
-      const invitation = await api<OwnerInvitationDto>(
-        `/api/platform/invitations/${id}/${action}`,
-        {
-          method: 'POST',
-        },
-      );
-      setInvitations((rows) => rows.map((row) => (row.id === id ? invitation : row)));
-      if (invitation.inviteUrl) setLastInviteUrl(invitation.inviteUrl);
-      setNotice(action === 'resend' ? 'Invitación reenviada.' : 'Invitación revocada.');
+      const updated = await api<AdminBusinessDto>(`/api/admin/businesses/${selected.id}`, {
+        method: 'PATCH',
+        body: { active: !selected.active },
+      });
+      setSelected(updated);
       await loadBusinesses();
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
+      setSaving(false);
     }
   }
 
-  async function toggleOwner(owner: PlatformOwnerDto) {
+  async function resendInvitation(invitation: OwnerInvitationDto) {
+    if (!selected) return;
+    setSaving(true);
+    setError(null);
     try {
-      const updated = await api<PlatformOwnerDto>(
-        `/api/platform/businesses/${owner.businessId}/owners/${owner.id}`,
-        { method: 'PATCH', body: { active: !owner.active } },
+      const next = await api<OwnerInvitationDto>(
+        `/api/admin/businesses/${selected.id}/invitations/${invitation.id}/resend`,
+        { method: 'POST' },
       );
-      setOwners((rows) => rows.map((row) => (row.id === updated.id ? updated : row)));
-      setNotice(updated.active ? 'OWNER activado.' : 'OWNER desactivado.');
+      setToken(next.token ?? null);
+      await loadInvitations(selected);
       await loadBusinesses();
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
+      setSaving(false);
     }
   }
 
-  if (status !== 'signedIn' || !me) {
-    return <AdminLoading />;
+  async function toggleOwner(ownerId: string, active: boolean) {
+    if (!selected) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/api/admin/businesses/${selected.id}/owners/${ownerId}`, {
+        method: 'PATCH',
+        body: { active: !active },
+      });
+      await loadBusinesses();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
   }
-  if (!isAdmin) {
-    return (
-      <AdminMessage
-        title="Acceso restringido"
-        detail="Esta sección es exclusiva del administrador global."
-      />
-    );
+
+  async function revokeInvitation(invitation: OwnerInvitationDto) {
+    if (!selected) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api<void>(`/api/admin/businesses/${selected.id}/invitations/${invitation.id}`, {
+        method: 'DELETE',
+      });
+      await loadInvitations(selected);
+      await loadBusinesses();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function copyToken() {
+    if (token) await navigator.clipboard.writeText(token);
   }
 
   return (
-    <Box
-      sx={{ minHeight: '100vh', bgcolor: '#f8fafc', px: { xs: 2, md: 5 }, py: { xs: 2.5, md: 4 } }}
-    >
-      <Stack sx={{ maxWidth: 1440, mx: 'auto', gap: 3 }}>
+    <AuthLayout>
+      <Stack spacing={3} sx={{ maxWidth: 860, width: '100%' }}>
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
-          sx={{ justifyContent: 'space-between', gap: 2, alignItems: { sm: 'center' } }}
-        >
-          <Brand />
-          <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-            <Chip
-              icon={<DomainRoundedIcon />}
-              label="Administración de plataforma"
-              variant="outlined"
-            />
-            <Button
-              onClick={() => void signOut()}
-              variant="outlined"
-              size="small"
-              startIcon={<LogoutRoundedIcon />}
-              sx={softDangerButtonSx}
-            >
-              Cerrar sesión
-            </Button>
-          </Stack>
-        </Stack>
-
-        <Stack
-          direction={{ xs: 'column', md: 'row' }}
-          sx={{ justifyContent: 'space-between', gap: 2, alignItems: { md: 'flex-end' } }}
+          sx={{ justifyContent: 'space-between', gap: 2 }}
         >
           <Box>
-            <Typography variant="overline">Panel global</Typography>
-            <Typography variant="h1">Negocios y OWNERS</Typography>
-            <Typography color="text.secondary">
-              Alta y administración de los negocios de TurnoSmart.
+            <Typography variant="overline" color="primary">
+              Administración global
+            </Typography>
+            <Typography variant="h1">Panel de plataforma</Typography>
+            <Typography color="text.secondary" sx={{ mt: 0.5 }}>
+              Gestioná negocios e invitá a sus OWNERS. Esta cuenta no accede a turnos ni datos
+              operativos.
             </Typography>
           </Box>
-          <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-            <Button
-              variant="outlined"
-              startIcon={<RefreshRoundedIcon />}
+          <Stack direction="row" spacing={1} sx={{ alignSelf: { sm: 'flex-start' } }}>
+            <IconButton
+              aria-label="Actualizar"
               onClick={() => void loadBusinesses()}
               disabled={loading}
             >
-              Actualizar
-            </Button>
+              <RefreshRoundedIcon />
+            </IconButton>
             <Button
-              variant="contained"
-              startIcon={<AddBusinessRoundedIcon />}
-              onClick={() => setDialog('business')}
+              startIcon={<LogoutRoundedIcon />}
+              variant="outlined"
+              onClick={() => void signOut()}
             >
-              Nuevo negocio
+              Salir
             </Button>
           </Stack>
         </Stack>
 
-        {error && (
-          <Alert severity="error" onClose={() => setError(null)}>
-            {error}
+        {error && <Alert severity="error">{error}</Alert>}
+        {token && (
+          <Alert
+            severity="success"
+            action={
+              <IconButton aria-label="Copiar invitación" onClick={() => void copyToken()}>
+                <ContentCopyRoundedIcon />
+              </IconButton>
+            }
+          >
+            Invitación creada. Compartí este token con el OWNER:{' '}
+            <Box component="code" sx={{ wordBreak: 'break-all' }}>
+              {token}
+            </Box>
           </Alert>
         )}
+
+        <Card variant="outlined">
+          <CardContent>
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <AddBusinessRoundedIcon color="primary" />
+                <Typography variant="h2">Nuevo negocio</Typography>
+              </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <TextField
+                  fullWidth
+                  label="Nombre del negocio"
+                  value={businessName}
+                  onChange={(e) => setBusinessName(e.target.value)}
+                />
+                <Button
+                  variant="contained"
+                  onClick={() => void createBusiness()}
+                  disabled={saving || !businessName.trim()}
+                >
+                  Crear
+                </Button>
+              </Stack>
+            </Stack>
+          </CardContent>
+        </Card>
+
         {loading ? (
           <CircularProgress aria-label="Cargando negocios" />
         ) : businesses.length === 0 ? (
-          <Card>
-            <CardContent>
-              <Typography color="text.secondary">Todavía no hay negocios registrados.</Typography>
-            </CardContent>
-          </Card>
+          <Alert severity="info">Todavía no hay negocios registrados.</Alert>
         ) : (
-          <Stack direction={{ xs: 'column', lg: 'row' }} sx={{ gap: 2.5, alignItems: 'stretch' }}>
-            <Card sx={{ flex: '0 0 390px', minWidth: 0 }}>
-              <CardContent>
-                <Typography variant="h2" sx={{ mb: 2 }}>
-                  Negocios
-                </Typography>
-                <FormControl fullWidth>
-                  <InputLabel id="business-label">Negocio seleccionado</InputLabel>
-                  <Select
-                    labelId="business-label"
-                    label="Negocio seleccionado"
-                    value={selectedId}
-                    onChange={(event) => setSelectedId(event.target.value)}
-                  >
-                    {businesses.map((business) => (
-                      <MenuItem key={business.id} value={business.id}>
-                        {business.name}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-                {selectedBusiness && (
-                  <Stack sx={{ gap: 1.5, mt: 2.5 }}>
-                    <Stack
-                      direction="row"
-                      sx={{ justifyContent: 'space-between', alignItems: 'center' }}
-                    >
-                      <Typography color="text.secondary">Estado</Typography>
-                      <Chip
-                        size="small"
-                        label={selectedBusiness.active ? 'Activo' : 'Inactivo'}
-                        color={selectedBusiness.active ? 'success' : 'default'}
-                      />
-                    </Stack>
-                    <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-                      <Typography color="text.secondary">Zona horaria</Typography>
-                      <Typography>{selectedBusiness.timezone}</Typography>
-                    </Stack>
-                    <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-                      <Typography color="text.secondary">OWNERS activos</Typography>
-                      <Typography>{selectedBusiness.ownerCount}</Typography>
-                    </Stack>
-                    <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-                      <Typography color="text.secondary">Invitaciones pendientes</Typography>
-                      <Typography>{selectedBusiness.pendingInvitationCount}</Typography>
-                    </Stack>
-                    <Divider sx={{ my: 1 }} />
-                    <Button
-                      variant="outlined"
-                      color={selectedBusiness.active ? 'error' : 'primary'}
-                      startIcon={<ToggleOnRoundedIcon />}
-                      onClick={() => void toggleBusiness()}
-                      disabled={saving}
-                    >
-                      {selectedBusiness.active ? 'Desactivar negocio' : 'Activar negocio'}
-                    </Button>
-                  </Stack>
-                )}
-              </CardContent>
-            </Card>
-
-            <Stack sx={{ flex: 1, minWidth: 0, gap: 2.5 }}>
-              <Card>
-                <CardContent>
+          <Stack spacing={1.5}>
+            {businesses.map((business) => (
+              <Card
+                key={business.id}
+                variant={selected?.id === business.id ? 'elevation' : 'outlined'}
+                sx={{ cursor: 'pointer' }}
+                onClick={() => setSelected(business)}
+              >
+                <CardContent sx={{ '&:last-child': { pb: 2 } }}>
                   <Stack
-                    direction="row"
-                    sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}
+                    direction={{ xs: 'column', sm: 'row' }}
+                    sx={{ justifyContent: 'space-between', gap: 1.5 }}
                   >
                     <Box>
-                      <Typography variant="h2">OWNERS</Typography>
+                      <Typography variant="h2">{business.name}</Typography>
                       <Typography variant="body2" color="text.secondary">
-                        Personas que administran la operación del negocio.
+                        {business.owner
+                          ? `${business.owner.fullName ?? 'OWNER'} · ${business.owner.email}`
+                          : 'Sin OWNER asignado'}
                       </Typography>
                     </Box>
-                    <Button
-                      variant="contained"
-                      size="small"
-                      startIcon={<SendRoundedIcon />}
-                      onClick={() => setDialog('invitation')}
-                      disabled={!selectedBusiness?.active}
-                    >
-                      Invitar OWNER
-                    </Button>
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                      <Chip
+                        size="small"
+                        label={business.active ? 'Activo' : 'Inactivo'}
+                        color={business.active ? 'success' : 'default'}
+                        icon={business.active ? <CheckCircleRoundedIcon /> : <BlockRoundedIcon />}
+                      />
+                      <Chip
+                        size="small"
+                        label={`${business.pendingInvitations} pendientes`}
+                        variant="outlined"
+                      />
+                    </Stack>
                   </Stack>
-                  {detailLoading ? (
-                    <CircularProgress size={24} />
-                  ) : (
-                    <Table size="small">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>Persona</TableCell>
-                          <TableCell>Estado</TableCell>
-                          <TableCell align="right">Acción</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {owners.map((owner) => (
-                          <TableRow key={owner.id}>
-                            <TableCell>
-                              <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-                                <NameAvatar name={owner.fullName ?? owner.email} size={32} />
-                                <Box>
-                                  <Typography variant="body2" sx={{ fontWeight: 650 }}>
-                                    {owner.fullName ?? 'Sin nombre'}
-                                  </Typography>
-                                  <Typography variant="caption" color="text.secondary">
-                                    {owner.email}
-                                  </Typography>
-                                </Box>
-                              </Stack>
-                            </TableCell>
-                            <TableCell>
-                              <Chip
-                                size="small"
-                                label={owner.active ? 'Activo' : 'Desactivado'}
-                                color={owner.active ? 'success' : 'default'}
-                              />
-                            </TableCell>
-                            <TableCell align="right">
-                              <Button size="small" onClick={() => void toggleOwner(owner)}>
-                                {owner.active ? 'Desactivar' : 'Activar'}
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  )}
                 </CardContent>
               </Card>
-
-              <Card>
-                <CardContent>
-                  <Typography variant="h2" sx={{ mb: 0.5 }}>
-                    Invitaciones
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                    Los enlaces vencidos dejan de ser válidos automáticamente.
-                  </Typography>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Email</TableCell>
-                        <TableCell>Estado</TableCell>
-                        <TableCell>Vence</TableCell>
-                        <TableCell align="right">Acciones</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {invitations.map((invitation) => (
-                        <TableRow key={invitation.id}>
-                          <TableCell>{invitation.email}</TableCell>
-                          <TableCell>
-                            <Chip
-                              size="small"
-                              label={invitation.status}
-                              color={
-                                invitation.status === 'PENDING'
-                                  ? 'warning'
-                                  : invitation.status === 'ACCEPTED'
-                                    ? 'success'
-                                    : 'default'
-                              }
-                            />
-                          </TableCell>
-                          <TableCell>
-                            {new Date(invitation.expiresAt).toLocaleDateString('es-AR')}
-                          </TableCell>
-                          <TableCell align="right">
-                            <Stack direction="row" sx={{ justifyContent: 'flex-end', gap: 0.5 }}>
-                              {invitation.status !== 'ACCEPTED' && (
-                                <Button
-                                  size="small"
-                                  onClick={() => void invitationAction(invitation.id, 'resend')}
-                                >
-                                  Reenviar
-                                </Button>
-                              )}
-                              {invitation.status === 'PENDING' && (
-                                <Button
-                                  size="small"
-                                  color="error"
-                                  onClick={() => void invitationAction(invitation.id, 'revoke')}
-                                >
-                                  Revocar
-                                </Button>
-                              )}
-                            </Stack>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
-            </Stack>
+            ))}
           </Stack>
         )}
+
+        {selected && (
+          <Card>
+            <CardContent>
+              <Stack spacing={2.5}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  sx={{ justifyContent: 'space-between', gap: 1 }}
+                >
+                  <Box>
+                    <Typography variant="h2">Administrar {selected.name}</Typography>
+                    <Typography color="text.secondary">
+                      Zona horaria: {selected.timezone}
+                    </Typography>
+                  </Box>
+                  <Button
+                    variant="outlined"
+                    onClick={() => void toggleBusiness()}
+                    disabled={saving}
+                  >
+                    {selected.active ? 'Desactivar' : 'Activar'}
+                  </Button>
+                </Stack>
+                <Divider />
+                <Stack spacing={1}>
+                  <Typography variant="h2">OWNERS</Typography>
+                  {selected.owners.length === 0 ? (
+                    <Typography color="text.secondary">Sin OWNER asignado.</Typography>
+                  ) : (
+                    selected.owners.map((owner) => (
+                      <Stack
+                        key={owner.id}
+                        direction="row"
+                        sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1 }}
+                      >
+                        <Typography variant="body2">
+                          {owner.fullName ?? owner.email} · {owner.email}
+                        </Typography>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                          <Chip size="small" label={owner.active ? 'Activo' : 'Inactivo'} />
+                          <Button
+                            size="small"
+                            onClick={() => void toggleOwner(owner.id, owner.active)}
+                            disabled={
+                              saving ||
+                              (owner.active &&
+                                selected.owners.filter((item) => item.active).length <= 1)
+                            }
+                          >
+                            {owner.active ? 'Desactivar' : 'Activar'}
+                          </Button>
+                        </Stack>
+                      </Stack>
+                    ))
+                  )}
+                </Stack>
+                <Divider />
+                <Stack spacing={1.5}>
+                  <Typography variant="h2">Invitar OWNER</Typography>
+                  <TextField
+                    label="Email del OWNER"
+                    type="email"
+                    value={ownerEmail}
+                    onChange={(e) => setOwnerEmail(e.target.value)}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <EmailRoundedIcon sx={{ mr: 1, color: 'text.secondary' }} />
+                        ),
+                      },
+                    }}
+                  />
+                  <TextField
+                    label="Nombre (opcional)"
+                    value={ownerName}
+                    onChange={(e) => setOwnerName(e.target.value)}
+                  />
+                  <Button
+                    variant="contained"
+                    onClick={() => void inviteOwner()}
+                    disabled={saving || !ownerEmail.trim()}
+                  >
+                    Generar invitación
+                  </Button>
+                </Stack>
+                <Divider />
+                <Stack spacing={1}>
+                  <Typography variant="h2">Invitaciones</Typography>
+                  {invitations.length === 0 ? (
+                    <Typography color="text.secondary">No hay invitaciones.</Typography>
+                  ) : (
+                    invitations.map((invitation) => (
+                      <Stack
+                        key={invitation.id}
+                        direction="row"
+                        sx={{
+                          justifyContent: 'space-between',
+                          gap: 1,
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <Typography variant="body2">{invitation.email}</Typography>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                          <Chip size="small" label={invitation.status} />
+                          <Button
+                            size="small"
+                            onClick={() => void resendInvitation(invitation)}
+                            disabled={saving || invitation.status === 'ACCEPTED'}
+                          >
+                            Reenviar
+                          </Button>
+                          <Button
+                            size="small"
+                            color="error"
+                            onClick={() => void revokeInvitation(invitation)}
+                            disabled={saving || invitation.status !== 'PENDING'}
+                          >
+                            Revocar
+                          </Button>
+                        </Stack>
+                      </Stack>
+                    ))
+                  )}
+                </Stack>
+              </Stack>
+            </CardContent>
+          </Card>
+        )}
       </Stack>
-
-      {lastInviteUrl && (
-        <Snackbar
-          open
-          autoHideDuration={null}
-          onClose={() => setLastInviteUrl(null)}
-          message={
-            <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-              <Typography variant="body2">Enlace: {lastInviteUrl}</Typography>
-              <Button
-                color="inherit"
-                size="small"
-                startIcon={<ContentCopyRoundedIcon />}
-                onClick={() => void navigator.clipboard?.writeText(lastInviteUrl)}
-              >
-                Copiar
-              </Button>
-            </Stack>
-          }
-        />
-      )}
-      <Snackbar
-        open={Boolean(notice)}
-        autoHideDuration={4000}
-        onClose={() => setNotice(null)}
-        message={notice}
-      />
-      <BusinessDialog
-        open={dialog === 'business'}
-        name={businessName}
-        timezone={businessTimezone}
-        saving={saving}
-        onName={setBusinessName}
-        onTimezone={setBusinessTimezone}
-        onClose={() => setDialog(null)}
-        onSave={() => void createBusiness()}
-      />
-      <InvitationDialog
-        open={dialog === 'invitation'}
-        email={ownerEmail}
-        expiresInDays={expiresInDays}
-        saving={saving}
-        onEmail={setOwnerEmail}
-        onExpires={setExpiresInDays}
-        onClose={() => setDialog(null)}
-        onSave={() => void inviteOwner()}
-      />
-    </Box>
-  );
-}
-
-function BusinessDialog(props: {
-  open: boolean;
-  name: string;
-  timezone: string;
-  saving: boolean;
-  onName: (value: string) => void;
-  onTimezone: (value: string) => void;
-  onClose: () => void;
-  onSave: () => void;
-}) {
-  return (
-    <Dialog open={props.open} onClose={props.onClose} fullWidth maxWidth="xs">
-      <DialogTitle>Nuevo negocio</DialogTitle>
-      <DialogContent>
-        <Stack sx={{ gap: 2, pt: 1 }}>
-          <TextField
-            label="Nombre"
-            value={props.name}
-            onChange={(event) => props.onName(event.target.value)}
-            autoFocus
-          />
-          <TextField
-            label="Zona horaria IANA"
-            value={props.timezone}
-            onChange={(event) => props.onTimezone(event.target.value)}
-            helperText="Ejemplo: America/Argentina/Buenos_Aires"
-          />
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={props.onClose}>Cancelar</Button>
-        <Button
-          variant="contained"
-          onClick={props.onSave}
-          disabled={props.saving || !props.name.trim()}
-        >
-          {props.saving ? 'Creando…' : 'Crear negocio'}
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-function InvitationDialog(props: {
-  open: boolean;
-  email: string;
-  expiresInDays: string;
-  saving: boolean;
-  onEmail: (value: string) => void;
-  onExpires: (value: string) => void;
-  onClose: () => void;
-  onSave: () => void;
-}) {
-  return (
-    <Dialog open={props.open} onClose={props.onClose} fullWidth maxWidth="xs">
-      <DialogTitle>Invitar OWNER</DialogTitle>
-      <DialogContent>
-        <Stack sx={{ gap: 2, pt: 1 }}>
-          <TextField
-            label="Email del OWNER"
-            type="email"
-            value={props.email}
-            onChange={(event) => props.onEmail(event.target.value)}
-            autoFocus
-            slotProps={{
-              input: {
-                startAdornment: <MailOutlineRoundedIcon sx={{ mr: 1, color: 'text.secondary' }} />,
-              },
-            }}
-          />
-          <TextField
-            label="Vigencia (días)"
-            type="number"
-            value={props.expiresInDays}
-            onChange={(event) => props.onExpires(event.target.value)}
-            slotProps={{ htmlInput: { min: 1, max: 30 } }}
-          />
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={props.onClose}>Cancelar</Button>
-        <Button
-          variant="contained"
-          onClick={props.onSave}
-          disabled={props.saving || !props.email.trim()}
-        >
-          {props.saving ? 'Enviando…' : 'Crear invitación'}
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-function AdminLoading() {
-  return (
-    <Box sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
-      <CircularProgress aria-label="Cargando" />
-    </Box>
-  );
-}
-function AdminMessage({ title, detail }: { title: string; detail: string }) {
-  return (
-    <Box sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center', p: 3 }}>
-      <Alert severity="error">
-        <Typography sx={{ fontWeight: 700 }}>{title}</Typography>
-        {detail}
-      </Alert>
-    </Box>
+    </AuthLayout>
   );
 }

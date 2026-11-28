@@ -59,30 +59,32 @@ async function fixture() {
       endsAt: new Date('2099-01-05T11:00:00Z'),
     },
   });
-  async function member(role: 'OWNER' | 'ADMIN' | 'STAFF', tenant = businessId) {
+  async function member(role: 'OWNER' | 'ADMIN', tenant = businessId) {
     const user = verifier.addUser();
     await prisma.profile.create({
       data: {
         id: user.id,
-        businessId: tenant,
+        // profiles_role_business_consistency: el ADMIN global no tiene negocio.
+        businessId: role === 'ADMIN' ? null : tenant,
         email: `${user.id}@example.com`,
-        role: role === 'STAFF' ? 'OWNER' : role,
+        role,
       },
     });
     return { Authorization: `Bearer ${user.token}` };
   }
-  const staff = await member('STAFF');
+  const owner = await member('OWNER');
   const admin = await member('ADMIN');
   const path = `/api/appointments/${row.id}`;
   const publicPath = '/api/public/appointment-actions';
   async function issue(action: 'CONFIRM' | 'CANCEL' | 'REQUEST_RESCHEDULE') {
-    const response = await api.post(`${path}/action-links`).set(staff).send({ action });
+    const response = await api.post(`${path}/action-links`).set(owner).send({ action });
     expect(response.status).toBe(200);
     return response.body.token as string;
   }
   return {
     api,
-    staff,
+    owner,
+    staff: owner,
     admin,
     member,
     row,
@@ -101,7 +103,7 @@ async function fixture() {
 }
 
 it('guarda preferencias por negocio y aplica roles y límites de configuración', async () => {
-  const { api, staff, admin, member } = await fixture();
+  const { api, owner, admin, member } = await fixture();
   const other = await prisma.business.create({ data: { name: 'Otro' } });
   businesses.push(other.id);
   const otherOwner = await member('OWNER', other.id);
@@ -121,14 +123,14 @@ it('guarda preferencias por negocio y aplica roles y límites de configuración'
     cancellationMinimumHours: 12,
     rescheduleMinimumHours: 6,
   };
-  expect((await api.patch(path).set(staff).send(preferences)).status).toBe(403);
-  expect((await api.patch(path).set(admin).send({ cancellationMinimumHours: -1 })).status).toBe(
+  expect((await api.patch(path).set(admin).send(preferences)).status).toBe(403);
+  expect((await api.patch(path).set(owner).send({ cancellationMinimumHours: -1 })).status).toBe(
     422,
   );
-  expect((await api.patch(path).set(admin).send({ businessId: other.id })).status).toBe(422);
+  expect((await api.patch(path).set(owner).send({ businessId: other.id })).status).toBe(422);
   const saved = { ...preferences, reminder24hEnabled: false, reminder48hEnabled: false };
-  expect((await api.patch(path).set(admin).send(preferences)).body).toEqual(saved);
-  expect((await api.get(path).set(staff)).body).toEqual(saved);
+  expect((await api.patch(path).set(owner).send(preferences)).body).toEqual(saved);
+  expect((await api.get(path).set(owner)).body).toEqual(saved);
   expect((await api.get(path).set(otherOwner)).body).toMatchObject({
     bookingEmailEnabled: true,
     remindersEnabled: true,
@@ -143,14 +145,14 @@ it('guarda preferencias por negocio y aplica roles y límites de configuración'
     { rescheduleMinimumHours: -1 },
     { rescheduleMinimumHours: 721 },
   ])
-    expect((await api.patch(path).set(admin).send(body)).status).toBe(422);
-  expect((await api.get(path).set(staff)).body).toEqual(saved);
+    expect((await api.patch(path).set(owner).send(body)).status).toBe(422);
+  expect((await api.get(path).set(owner)).body).toEqual(saved);
 });
 
 it('reconcilia anticipaciones, conserva enviados y cancela los pendientes al deshabilitar', async () => {
   const f = await fixture();
   const path = '/api/business/notification-preferences';
-  const update = (body: object) => f.api.patch(path).set(f.admin).send(body);
+  const update = (body: object) => f.api.patch(path).set(f.owner).send(body);
   expect((await update({ remindersEnabled: true, reminderHours: [72, 12, 2] })).status).toBe(200);
   const jobs = await prisma.reminder.findMany({
     where: { appointmentId: f.row.id },
@@ -196,11 +198,11 @@ it('emite enlaces con alcance, verifica firma y registra una sola confirmación 
   const f = await fixture();
   const other = await prisma.business.create({ data: { name: 'Otro' } });
   businesses.push(other.id);
-  const otherStaff = await f.member('STAFF', other.id);
+  const otherOwner = await f.member('OWNER', other.id);
   expect(
-    (await f.api.post(`${f.path}/action-links`).set(otherStaff).send({ action: 'CONFIRM' })).status,
+    (await f.api.post(`${f.path}/action-links`).set(otherOwner).send({ action: 'CONFIRM' })).status,
   ).toBe(404);
-  expect((await f.api.get(`${f.path}/reschedule-request`).set(otherStaff)).status).toBe(404);
+  expect((await f.api.get(`${f.path}/reschedule-request`).set(otherOwner)).status).toBe(404);
   const token = await f.issue('CONFIRM');
   expect(await f.issue('CONFIRM')).toBe(token);
   const badToken = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A');
@@ -243,15 +245,15 @@ it('exige confirmación explícita y vuelve a evaluar la política de cancelaci�
   const preview = () => f.api.post(`${f.publicPath}/preview`).send({ token });
   expect((await f.api.post(f.publicPath).send({ token })).status).toBe(422);
   expect((await preview()).body.allowed).toBe(true);
-  await f.api.patch(preferences).set(f.admin).send({ cancellationMinimumHours: 25 });
+  await f.api.patch(preferences).set(f.owner).send({ cancellationMinimumHours: 25 });
   expect((await f.execute(token)).body.error.code).toBe('APPOINTMENT_CANCELLATION_NOT_ALLOWED');
   await f.api
     .patch(preferences)
-    .set(f.admin)
+    .set(f.owner)
     .send({ cancellationMinimumHours: 24, customerCancellationEnabled: false });
   expect((await f.execute(token)).status).toBe(409);
   expect((await f.current()).status).toBe('SCHEDULED');
-  await f.api.patch(preferences).set(f.admin).send({ customerCancellationEnabled: true });
+  await f.api.patch(preferences).set(f.owner).send({ customerCancellationEnabled: true });
   expect((await f.execute(token)).status).toBe(204);
   expect((await f.execute(token)).status).toBe(204);
   expect((await preview()).status).toBe(404);
@@ -282,7 +284,7 @@ it('rechaza acciones deshabilitadas incluso con enlaces emitidos y respeta el pl
   const preferences = '/api/business/notification-preferences';
   expect(
     (
-      await f.api.patch(preferences).set(f.admin).send({
+      await f.api.patch(preferences).set(f.owner).send({
         customerConfirmationEnabled: false,
         customerCancellationEnabled: false,
         customerRescheduleEnabled: false,
@@ -303,12 +305,12 @@ it('rechaza acciones deshabilitadas incluso con enlaces emitidos y respeta el pl
   ).toBe(403);
   expect((await f.current()).events).toHaveLength(0);
   expect((await f.current()).startsAt).toEqual(f.row.startsAt);
-  await f.api.patch(preferences).set(f.admin).send({
+  await f.api.patch(preferences).set(f.owner).send({
     customerRescheduleEnabled: true,
     rescheduleMinimumHours: 25,
   });
   expect((await f.execute(reschedule)).status).toBe(403);
-  await f.api.patch(preferences).set(f.admin).send({ rescheduleMinimumHours: 24 });
+  await f.api.patch(preferences).set(f.owner).send({ rescheduleMinimumHours: 24 });
   expect((await f.execute(reschedule)).status).toBe(204);
   expect((await f.current()).startsAt).toEqual(f.row.startsAt);
   expect((await f.current()).events.map((event) => event.type)).toEqual(['RESCHEDULE_REQUESTED']);

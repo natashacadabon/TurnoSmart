@@ -148,9 +148,12 @@ describe('B05 HTTP', () => {
     const user = ctx.verifier.addUser();
     const headers = { Authorization: `Bearer ${user.token}` };
     expect((await get({}, headers)).body.error.code).toBe('PROFILE_REQUIRED');
-    for (const role of ['OWNER'] as const) {
-      ctx.identity.addMember(user.id, businessId, role);
-      expect((await get({}, headers)).status).toBe(200);
+    for (const role of ['ADMIN', 'OWNER'] as const) {
+      const roleUser = ctx.verifier.addUser();
+      ctx.identity.addMember(roleUser.id, businessId, role);
+      expect((await get({}, { Authorization: `Bearer ${roleUser.token}` })).status).toBe(
+        role === 'ADMIN' ? 403 : 200,
+      );
     }
     for (const extra of [
       { businessId: otherId },
