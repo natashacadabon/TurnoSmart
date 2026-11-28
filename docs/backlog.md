@@ -70,6 +70,16 @@ Orden sugerido: resolver formato y permisos, ensayar actualización y recuperaci
 
 **Cierre:** documentación coherente con el candidato publicado y evidencia revisable. No dar por aceptadas decisiones docentes ni costos actuales basándose en relevamientos de octubre.
 
+### FINAL-09 · Coordinación del ensayo
+
+- [x] Guion reproducible con roles ADMIN/OWNER, datos y cuentas sintéticas,
+      resultados esperados, evidencias y contingencias: [guion FINAL-09](final-09-ensayo.md).
+- [ ] Coordinar y ejecutar el ensayo grupal sobre un entorno descartable,
+      registrar SHA, participantes, resultados y bloqueos.
+
+**Cierre:** el ensayo grupal debe ejecutarse y quedar respaldado por resultados
+revisables; la preparación documental por sí sola no acredita la ejecución.
+
 ## P1 · Robustez y cobertura posterior
 
 - Incorporar a CI una base efímera para integración y un recorrido Playwright contra API/Auth reales; incluir backup/restauración en un job con Docker y PowerShell. Los permisos del destino se verifican antes de entregar mediante FINAL-02.

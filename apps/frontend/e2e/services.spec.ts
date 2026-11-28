@@ -49,7 +49,7 @@ function respond(route: Route, json: object, status = 200) {
   return route.fulfill({ status, json, headers });
 }
 
-async function fixtures(page: Page, role: Role = 'OWNER', overlapping = false) {
+async function fixtures(page: Page, role: Role | 'STAFF' = 'OWNER', overlapping = false) {
   const user = {
     id: fixtureId,
     email,
