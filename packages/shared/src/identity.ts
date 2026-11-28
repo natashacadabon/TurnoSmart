@@ -1,24 +1,28 @@
 import { z } from 'zod';
 
 /** Roles existentes en Profile. OWNER sólo lo asigna el backend durante el onboarding. */
-export const ROLES = ['OWNER', 'ADMIN', 'STAFF'] as const;
+export const ROLES = ['OWNER', 'ADMIN'] as const;
 export type Role = (typeof ROLES)[number];
 
 /** Matriz de permisos: OWNER/ADMIN configuran y eliminan clientes; todos dan de alta y editan clientes y turnos. */
 export const PERMISSIONS = {
-  'business:update': ['OWNER', 'ADMIN'],
-  'services:read': ['OWNER', 'ADMIN', 'STAFF'],
-  'services:write': ['OWNER', 'ADMIN'],
-  'availability:read': ['OWNER', 'ADMIN', 'STAFF'],
-  'availability:write': ['OWNER', 'ADMIN'],
-  'slots:read': ['OWNER', 'ADMIN', 'STAFF'],
-  'customers:read': ['OWNER', 'ADMIN', 'STAFF'],
-  'customers:write': ['OWNER', 'ADMIN', 'STAFF'],
+  'business:update': ['OWNER'],
+  'services:read': ['OWNER'],
+  'services:write': ['OWNER'],
+  'availability:read': ['OWNER'],
+  'availability:write': ['OWNER'],
+  'slots:read': ['OWNER'],
+  'customers:read': ['OWNER'],
+  'customers:write': ['OWNER'],
   // Baja definitiva: sólo quienes administran el negocio.
-  'customers:delete': ['OWNER', 'ADMIN'],
-  'appointments:read': ['OWNER', 'ADMIN', 'STAFF'],
-  'appointments:write': ['OWNER', 'ADMIN', 'STAFF'],
-  'risk:explain': ['OWNER', 'ADMIN', 'STAFF'],
+  'customers:delete': ['OWNER'],
+  'appointments:read': ['OWNER'],
+  'appointments:write': ['OWNER'],
+  'risk:explain': ['OWNER'],
+  'platform:businesses:read': ['ADMIN'],
+  'platform:businesses:write': ['ADMIN'],
+  'platform:owners:read': ['ADMIN'],
+  'platform:owners:write': ['ADMIN'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -95,9 +99,15 @@ export type MeResponse =
       profile: ProfileDto;
       business: BusinessDto;
     }
+  | {
+      platformAdmin: true;
+      onboarded: false;
+      user: { id: string; email: string | null };
+      profile: ProfileDto;
+    }
   | { onboarded: false; user: { id: string; email: string | null } };
 
-const timezone = z
+export const timezone = z
   .string()
   .min(1)
   .refine(

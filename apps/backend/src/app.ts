@@ -27,12 +27,15 @@ import { publicAppointmentActionsRouter } from './modules/appointments/public-ro
 import type { PrismaNotificationRepository } from './modules/notifications/repository.js';
 import { notificationsRouter } from './modules/notifications/routes.js';
 import { getMetrics } from './lib/metrics.js';
+import type { PlatformRepository } from './modules/platform/repository.js';
+import { ownerInvitationRouter, platformRouter } from './modules/platform/routes.js';
 
 export interface AppDeps {
   corsOrigins: string[];
   corsPreviewOrigin?: ((origin: string) => Promise<boolean>) | undefined;
   verifier: TokenVerifier;
   identity: IdentityRepository;
+  platform?: PlatformRepository;
   customers: CustomerRepository;
   services: ServiceRepository;
   availability: AvailabilityRepository;
@@ -133,6 +136,16 @@ export function createApp(deps: AppDeps): Express {
   const limiter = new FixedWindowRateLimiter(deps.aiRateLimit.limit, deps.aiRateLimit.windowMs);
 
   app.use('/api', identityRouter(deps));
+  if (deps.platform) {
+    app.use(
+      '/api/platform',
+      platformRouter({ verifier: deps.verifier, identity: deps.identity, platform: deps.platform }),
+    );
+    app.use(
+      '/api/owner-invitations',
+      ownerInvitationRouter({ verifier: deps.verifier, platform: deps.platform }),
+    );
+  }
   if (deps.appointmentActionLinks) {
     app.use(
       '/api/public/appointment-actions',

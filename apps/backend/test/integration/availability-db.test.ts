@@ -30,7 +30,12 @@ let staff: { Authorization: string };
 async function member(id: string, role: 'OWNER' | 'STAFF') {
   const user = ctx.verifier.addUser();
   await prisma.profile.create({
-    data: { id: user.id, businessId: id, email: `${user.id}@test.local`, role },
+    data: {
+      id: user.id,
+      businessId: id,
+      email: `${user.id}@test.local`,
+      role: role === 'STAFF' ? 'OWNER' : role,
+    },
   });
   return { Authorization: `Bearer ${user.token}` };
 }

@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import {
-  onboardingSchema,
   businessNotificationPreferencesSchema,
   updateBusinessNotificationPreferencesSchema,
   updateBusinessSchema,
@@ -16,7 +15,12 @@ import {
 } from '../../middleware/auth.js';
 import { AppError } from '../../lib/errors.js';
 import { omitUndefined, parse } from '../../lib/http.js';
-import type { BusinessRecord, IdentityRepository, ProfileWithBusiness } from './repository.js';
+import type {
+  BusinessRecord,
+  IdentityRepository,
+  ProfileRecord,
+  ProfileWithBusiness,
+} from './repository.js';
 import { renderAppointmentEmail } from '../notifications/email-templates.js';
 
 const toBusinessDto = (b: BusinessRecord): BusinessDto => ({
@@ -28,8 +32,17 @@ const toBusinessDto = (b: BusinessRecord): BusinessDto => ({
 
 function toMe(
   user: { id: string; email: string | null },
+  profile: ProfileRecord | null,
   found: ProfileWithBusiness | null,
 ): MeResponse {
+  if (profile?.role === 'ADMIN' && profile.businessId === null && profile.active) {
+    return {
+      platformAdmin: true,
+      onboarded: false,
+      user,
+      profile: { id: profile.id, fullName: profile.fullName, role: profile.role },
+    };
+  }
   if (!found) return { onboarded: false, user };
   return {
     onboarded: true,
@@ -47,23 +60,16 @@ export function identityRouter(deps: {
   const auth = authenticate(deps.verifier);
 
   router.get('/me', auth, async (req, res) => {
+    const profile = await deps.identity.findProfile(req.user!.id);
     const found = await deps.identity.findProfileWithBusiness(req.user!.id);
-    res.json(toMe(req.user!, found));
+    res.json(toMe(req.user!, profile, found));
   });
 
-  router.post('/onboarding', auth, async (req, res) => {
-    const input = parse(onboardingSchema, req.body);
-    if (!req.user!.email) {
-      throw new AppError('VALIDATION_ERROR', 'La cuenta de Auth no tiene email');
-    }
-    const result = await deps.identity.onboard({
-      userId: req.user!.id,
-      email: req.user!.email,
-      businessName: input.businessName,
-      timezone: input.timezone,
-      fullName: input.fullName ?? null,
-    });
-    res.status(result.created ? 201 : 200).json(toMe(req.user!, result));
+  router.post('/onboarding', auth, async (_req, _res) => {
+    throw new AppError(
+      'FORBIDDEN',
+      'Las cuentas OWNER se crean únicamente mediante una invitación de plataforma',
+    );
   });
 
   router.patch(

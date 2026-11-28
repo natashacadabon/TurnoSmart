@@ -14,14 +14,14 @@ describe('servicios: integracion HTTP, auth y tenant', () => {
   beforeEach(() => {
     ctx = buildTestApp();
     const business = randomUUID();
-    const add = (role: 'OWNER' | 'ADMIN' | 'STAFF', businessId = business) => {
+    const add = (role: 'OWNER' | 'ADMIN', businessId = business) => {
       const user = ctx.verifier.addUser();
       ctx.identity.addMember(user.id, businessId, role);
       return { Authorization: `Bearer ${user.token}` };
     };
     owner = add('OWNER');
     admin = add('ADMIN');
-    staff = add('STAFF');
+    staff = add('OWNER');
     other = add('OWNER', randomUUID());
   });
   const create = async () => request(ctx.app).post('/api/services').set(owner).send(payload);

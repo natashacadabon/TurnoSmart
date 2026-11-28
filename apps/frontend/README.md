@@ -8,8 +8,8 @@ Aplicación Next.js con App Router, React, Material UI y FullCalendar. Usa Supab
 | `/`                     | Agenda de día, semana y mes en la zona del negocio, alta de turnos, indicadores diarios y evaluación de riesgo bajo demanda.                   |
 | `/appointments/[id]`    | Detalle, notas, historial, acciones del personal, solicitudes de cambio y explicación con Gemini.                                              |
 | `/customers`            | Búsqueda, alta y edición. La baja requiere OWNER o ADMIN y que el cliente carezca de turnos.                                                   |
-| `/services`             | Servicios, franjas semanales y consulta de slots. STAFF tiene acceso de lectura.                                                               |
-| `/settings`             | Configuración del negocio y de sus notificaciones, con vistas previas de correo. OWNER y ADMIN pueden editar.                                  |
+| `/services`             | Servicios, franjas semanales y consulta de slots para el OWNER del negocio.                                                                    |
+| `/settings`             | Configuración del negocio y de sus notificaciones, con vistas previas de correo, para el OWNER.                                                |
 | `/notifications`        | Historial interno, filtro de avisos sin leer y lecturas por usuario.                                                                           |
 | `/turno/gestionar`      | Página pública que recibe un token en el fragmento de URL. Permite confirmar, cancelar según la política vigente o pedir un cambio de horario. |
 

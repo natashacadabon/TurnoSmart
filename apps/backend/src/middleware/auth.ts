@@ -57,3 +57,15 @@ export function requirePermission(permission: Permission): RequestHandler {
     next();
   };
 }
+
+/** Autoriza exclusivamente al ADMIN global, cuyo perfil no tiene negocio asociado. */
+export function requirePlatformAdmin(identity: IdentityRepository): RequestHandler {
+  return async (req, _res, next) => {
+    if (!req.user) throw new AppError('UNAUTHENTICATED', 'Falta el token de acceso');
+    const profile = await identity.findProfile(req.user.id);
+    if (!profile || profile.role !== 'ADMIN' || profile.businessId !== null || !profile.active)
+      throw new AppError('FORBIDDEN', 'Solo un administrador global puede acceder');
+    req.platformAdmin = { userId: req.user.id, email: req.user.email };
+    next();
+  };
+}

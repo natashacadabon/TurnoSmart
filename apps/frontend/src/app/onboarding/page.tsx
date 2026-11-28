@@ -1,104 +1,40 @@
 'use client';
 
-import PublicRoundedIcon from '@mui/icons-material/PublicRounded';
-import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
-import type { MeResponse, OnboardingRequest } from '@turnosmart/shared';
+import MailOutlineRoundedIcon from '@mui/icons-material/MailOutlineRounded';
+import { Alert, Button, Stack, Typography } from '@mui/material';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect } from 'react';
 import { AuthLayout } from '@/components/AuthLayout';
 import { useAuth } from '@/components/AuthProvider';
-import { api, errorMessage, fieldErrors } from '@/lib/api';
-import { DEFAULT_TIMEZONE, detectTimezone, timezoneLabel } from '@/lib/timezones';
 
-const subscribeNoop = () => () => {};
-
+/** Las cuentas OWNER se habilitan desde el panel global mediante una invitación. */
 export default function OnboardingPage() {
-  const { status, me, refreshMe, signOut } = useAuth();
+  const { status, me, signOut } = useAuth();
   const router = useRouter();
-  const [form, setForm] = useState({ businessName: '', fullName: '' });
-  // Se detecta en el cliente; en el prerender del servidor se usa la de Argentina.
-  const timezone = useSyncExternalStore(subscribeNoop, detectTimezone, () => DEFAULT_TIMEZONE);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (status === 'signedOut') router.replace('/login');
+    if (me && 'platformAdmin' in me && me.platformAdmin) router.replace('/admin');
     if (me?.onboarded) router.replace('/customers');
   }, [status, me, router]);
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    setErrors({});
-    setError(null);
-    try {
-      const body: OnboardingRequest = {
-        businessName: form.businessName,
-        timezone,
-        ...(form.fullName.trim() ? { fullName: form.fullName } : {}),
-      };
-      await api<MeResponse>('/api/onboarding', { method: 'POST', body });
-      await refreshMe();
-      router.replace('/customers');
-    } catch (err) {
-      setErrors(fieldErrors(err));
-      setError(errorMessage(err));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   return (
     <AuthLayout>
-      <Stack component="form" spacing={2.5} onSubmit={onSubmit}>
+      <Stack spacing={2.5}>
         <div>
           <Typography variant="overline" color="primary">
-            Último paso
+            Cuenta pendiente
           </Typography>
-          <Typography variant="h1">Configurá tu negocio</Typography>
+          <Typography variant="h1">Necesitás una invitación</Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-            Tu cuenta todavía no tiene un negocio asociado. Vas a quedar como dueño/a.
+            Un administrador global debe crear tu negocio y enviarte un enlace para activar tu
+            cuenta OWNER.
           </Typography>
         </div>
-        {error && <Alert severity="error">{error}</Alert>}
-        <TextField
-          label="Nombre del negocio"
-          placeholder="Ej.: Peluquería Sol"
-          required
-          autoFocus
-          value={form.businessName}
-          error={!!errors.businessName}
-          helperText={errors.businessName}
-          onChange={(e) => setForm({ ...form, businessName: e.target.value })}
-        />
-        <TextField
-          label="Tu nombre (opcional)"
-          value={form.fullName}
-          onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-        />
-        <Stack
-          direction="row"
-          spacing={1.5}
-          sx={{ alignItems: 'flex-start', p: 1.5, borderRadius: 2.5, bgcolor: 'action.hover' }}
-        >
-          <PublicRoundedIcon fontSize="small" sx={{ color: 'text.secondary', mt: 0.25 }} />
-          <Typography variant="body2" color="text.secondary">
-            Horarios en{' '}
-            <Box component="strong" sx={{ color: 'text.primary' }}>
-              {timezoneLabel(timezone)}
-            </Box>
-            , según tu dispositivo. Podés cambiarlo después en Negocio.
-          </Typography>
-        </Stack>
-        <Button type="submit" variant="contained" disabled={submitting}>
-          {submitting ? 'Creando…' : 'Crear negocio'}
-        </Button>
-        <Button
-          onClick={signOut}
-          color="inherit"
-          sx={{ alignSelf: 'center', color: 'text.secondary' }}
-        >
+        <Alert severity="info" icon={<MailOutlineRoundedIcon />}>
+          Revisá tu correo o pedile el enlace de invitación al administrador de TurnoSmart.
+        </Alert>
+        <Button onClick={() => void signOut()} variant="outlined" color="inherit">
           Salir y usar otra cuenta
         </Button>
       </Stack>

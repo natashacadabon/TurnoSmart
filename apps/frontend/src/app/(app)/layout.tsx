@@ -23,6 +23,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (status === 'signedOut') router.replace('/login');
+    else if (status === 'signedIn' && me && 'platformAdmin' in me && me.platformAdmin)
+      router.replace('/admin');
     else if (status === 'signedIn' && me && !me.onboarded) router.replace('/onboarding');
   }, [status, me, router]);
 

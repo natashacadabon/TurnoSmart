@@ -62,7 +62,12 @@ async function fixture() {
   async function member(role: 'OWNER' | 'ADMIN' | 'STAFF', tenant = businessId) {
     const user = verifier.addUser();
     await prisma.profile.create({
-      data: { id: user.id, businessId: tenant, email: `${user.id}@example.com`, role },
+      data: {
+        id: user.id,
+        businessId: tenant,
+        email: `${user.id}@example.com`,
+        role: role === 'STAFF' ? 'OWNER' : role,
+      },
     });
     return { Authorization: `Bearer ${user.token}` };
   }

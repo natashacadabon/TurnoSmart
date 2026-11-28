@@ -26,8 +26,18 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (status === 'signedIn')
-      router.replace(me?.onboarded === false ? '/onboarding' : '/customers');
+    if (status === 'signedIn') {
+      const invite = new URLSearchParams(window.location.search).get('invite');
+      router.replace(
+        invite
+          ? `/owner/invitations/accept?token=${encodeURIComponent(invite)}`
+          : me && 'platformAdmin' in me && me.platformAdmin
+            ? '/admin'
+            : me?.onboarded === false
+              ? '/onboarding'
+              : '/customers',
+      );
+    }
   }, [status, me, router]);
 
   async function onSubmit(e: FormEvent) {

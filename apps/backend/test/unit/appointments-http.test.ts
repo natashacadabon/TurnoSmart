@@ -88,9 +88,13 @@ describe('API de turnos - Fase 2', () => {
       ).body.error.code,
     ).toBe('NOT_FOUND');
 
-    await ctx.services.update(ctx.identity.profiles.values().next().value!.businessId, service.id, {
-      active: false,
-    });
+    await ctx.services.update(
+      ctx.identity.profiles.values().next().value!.businessId!,
+      service.id,
+      {
+        active: false,
+      },
+    );
     expect(
       (
         await request(ctx.app)
@@ -100,9 +104,13 @@ describe('API de turnos - Fase 2', () => {
       ).body.error.code,
     ).toBe('SERVICE_INACTIVE');
 
-    await ctx.services.update(ctx.identity.profiles.values().next().value!.businessId, service.id, {
-      active: true,
-    });
+    await ctx.services.update(
+      ctx.identity.profiles.values().next().value!.businessId!,
+      service.id,
+      {
+        active: true,
+      },
+    );
     expect(
       (
         await request(ctx.app)
@@ -242,13 +250,13 @@ describe('API de turnos - Fase 2', () => {
     expect(
       (await request(second.ctx.app).get(`/api/appointments/${id}`).set(second.auth)).status,
     ).toBe(404);
-    const staff = second.ctx.verifier.addUser();
-    second.ctx.identity.addMember(staff.id, second.businessId, 'STAFF');
+    const owner = second.ctx.verifier.addUser();
+    second.ctx.identity.addMember(owner.id, second.businessId, 'OWNER');
     expect(
       (
         await request(second.ctx.app)
           .post('/api/appointments')
-          .set({ Authorization: `Bearer ${staff.token}` })
+          .set({ Authorization: `Bearer ${owner.token}` })
           .send({
             customerId: second.customer.id,
             serviceId: second.service.id,

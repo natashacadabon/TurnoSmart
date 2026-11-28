@@ -16,14 +16,14 @@ describe('disponibilidad: HTTP, permisos y aislamiento', () => {
   beforeEach(() => {
     ctx = buildTestApp();
     const businessId = randomUUID();
-    const member = (role: 'OWNER' | 'ADMIN' | 'STAFF', business = businessId) => {
+    const member = (role: 'OWNER' | 'ADMIN', business = businessId) => {
       const user = ctx.verifier.addUser();
       ctx.identity.addMember(user.id, business, role);
       return { Authorization: `Bearer ${user.token}` };
     };
     owner = member('OWNER');
     admin = member('ADMIN');
-    staff = member('STAFF');
+    staff = member('OWNER');
     other = member('OWNER', randomUUID());
     ctx.identity.businesses.get(businessId)!.timezone = 'America/Argentina/Buenos_Aires';
   });

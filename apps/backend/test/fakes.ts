@@ -18,6 +18,7 @@ import type {
   ListQuery,
 } from '../src/modules/customers/repository.js';
 import type { EventRecord, EventRepository } from '../src/modules/events/repository.js';
+import { AppError } from '../src/lib/errors.js';
 import { InMemoryAppointmentRepository } from './appointments-fakes.js';
 import type {
   BusinessRecord,
@@ -67,26 +68,45 @@ export class InMemoryIdentity implements IdentityRepository {
         id: businessId,
         name: 'Negocio',
         timezone: 'UTC',
+        active: true,
         createdAt: new Date(),
       });
     }
-    this.profiles.set(userId, { id: userId, businessId, fullName: null, role });
+    this.profiles.set(userId, {
+      id: userId,
+      businessId: role === 'OWNER' ? businessId : null,
+      fullName: null,
+      role: role as Role,
+      active: true,
+    });
+  }
+
+  async findProfile(userId: string): Promise<ProfileRecord | null> {
+    return this.profiles.get(userId) ?? null;
   }
 
   async findProfileWithBusiness(userId: string): Promise<ProfileWithBusiness | null> {
     const profile = this.profiles.get(userId);
-    if (!profile) return null;
-    return { profile, business: this.businesses.get(profile.businessId)! };
+    if (!profile || profile.role !== 'OWNER' || !profile.businessId || !profile.active) return null;
+    const businessId = profile.businessId;
+    const business = this.businesses.get(businessId);
+    if (!business?.active) return null;
+    return { profile: { ...profile, businessId }, business };
   }
 
   async onboard(input: OnboardingInput) {
-    const existing = await this.findProfileWithBusiness(input.userId);
-    if (existing) return { ...existing, created: false };
+    const existingProfile = await this.findProfile(input.userId);
+    if (existingProfile) {
+      const existing = await this.findProfileWithBusiness(input.userId);
+      if (existing) return { ...existing, created: false };
+      throw new AppError('CONFLICT', 'La cuenta ya pertenece a la plataforma');
+    }
     const business = {
       ...this.preferences,
       id: randomUUID(),
       name: input.businessName,
       timezone: input.timezone,
+      active: true,
       createdAt: new Date(),
     };
     this.businesses.set(business.id, business);
@@ -95,9 +115,10 @@ export class InMemoryIdentity implements IdentityRepository {
       businessId: business.id,
       fullName: input.fullName,
       role: 'OWNER',
+      active: true,
     };
     this.profiles.set(profile.id, profile);
-    return { profile, business, created: true };
+    return { profile: { ...profile, businessId: business.id }, business, created: true };
   }
 
   async updateBusiness(

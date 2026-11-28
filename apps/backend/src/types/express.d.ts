@@ -8,6 +8,8 @@ declare global {
       user?: { id: string; email: string | null };
       /** Contexto de negocio resuelto desde Profile. */
       auth?: AuthContext;
+      /** Contexto global de plataforma; nunca contiene businessId operativo. */
+      platformAdmin?: { userId: string; email: string | null };
     }
   }
 }

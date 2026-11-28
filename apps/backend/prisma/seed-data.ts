@@ -59,26 +59,20 @@ export function buildSeedData(now = new Date()) {
     name: `Demo TurnoSmart ${b}`,
     timezone: SEED_TIME_ZONE,
   }));
-  const accounts = businesses.flatMap((b, i) => [
+  const accounts = [
     {
+      businessId: null,
+      email: SEED_ADMIN_EMAIL,
+      role: ProfileRole.ADMIN,
+      fullName: 'Administrador de plataforma',
+    },
+    ...businesses.map((b, i) => ({
       businessId: b.id,
-      email: i === 0 ? SEED_ADMIN_EMAIL : 'owner2@turnosmart.test',
+      email: `owner${i + 1}@turnosmart.test`,
       role: ProfileRole.OWNER,
       fullName: `Owner Demo ${i + 1}`,
-    },
-    {
-      businessId: b.id,
-      email: `manager${i + 1}@turnosmart.test`,
-      role: ProfileRole.ADMIN,
-      fullName: `Admin Demo ${i + 1}`,
-    },
-    {
-      businessId: b.id,
-      email: `staff${i + 1}@turnosmart.test`,
-      role: ProfileRole.STAFF,
-      fullName: `Staff Demo ${i + 1}`,
-    },
-  ]);
+    })),
+  ];
   const customers = businesses.flatMap((b, i) =>
     [1, 2, 3, 4].map((n) => ({
       id: seedId(3, i + 1, n),
@@ -218,7 +212,8 @@ export function validateSeedData(data: SeedData) {
       throw new Error('Relacion o duracion de seed invalida.');
   }
   for (const row of [...data.accounts, ...data.customers, ...data.services, ...data.rules]) {
-    if (!businessIds.has(row.businessId)) throw new Error('Registro de seed fuera de su negocio.');
+    if (row.businessId !== null && !businessIds.has(row.businessId))
+      throw new Error('Registro de seed fuera de su negocio.');
   }
   if (new Set(data.accounts.map((a) => a.email)).size !== data.accounts.length)
     throw new Error('Emails de prueba duplicados.');

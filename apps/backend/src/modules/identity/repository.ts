@@ -8,18 +8,20 @@ export interface BusinessRecord extends BusinessNotificationPreferences {
   id: string;
   name: string;
   timezone: string;
+  active: boolean;
   createdAt: Date;
 }
 
 export interface ProfileRecord {
   id: string;
-  businessId: string;
+  businessId: string | null;
   fullName: string | null;
   role: Role;
+  active: boolean;
 }
 
 export interface ProfileWithBusiness {
-  profile: ProfileRecord;
+  profile: ProfileRecord & { businessId: string };
   business: BusinessRecord;
 }
 
@@ -33,6 +35,7 @@ export interface OnboardingInput {
 }
 
 export interface IdentityRepository {
+  findProfile(userId: string): Promise<ProfileRecord | null>;
   findProfileWithBusiness(userId: string): Promise<ProfileWithBusiness | null>;
   /**
    * Crea negocio y perfil OWNER en una transacción.
@@ -50,6 +53,7 @@ const businessSelect = {
   id: true,
   name: true,
   timezone: true,
+  active: true,
   createdAt: true,
   bookingEmailEnabled: true,
   confirmationEmailEnabled: true,
@@ -69,27 +73,50 @@ const businessSelect = {
 export class PrismaIdentityRepository implements IdentityRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
+  async findProfile(userId: string): Promise<ProfileRecord | null> {
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: userId },
+      select: { id: true, businessId: true, fullName: true, role: true, active: true },
+    });
+    return profile;
+  }
+
   async findProfileWithBusiness(userId: string): Promise<ProfileWithBusiness | null> {
     const profile = await this.prisma.profile.findUnique({
       where: { id: userId },
       include: { business: { select: businessSelect } },
     });
-    if (!profile) return null;
+    if (
+      !profile ||
+      profile.role !== 'OWNER' ||
+      !profile.businessId ||
+      !profile.active ||
+      !profile.business?.active
+    )
+      return null;
     const { business, ...rest } = profile;
+    if (!business) return null;
+    const businessId = rest.businessId;
+    if (!businessId) return null;
     return {
       profile: {
         id: rest.id,
-        businessId: rest.businessId,
+        businessId,
         fullName: rest.fullName,
         role: rest.role,
+        active: rest.active,
       },
       business,
     };
   }
 
   async onboard(input: OnboardingInput): Promise<ProfileWithBusiness & { created: boolean }> {
-    const existing = await this.findProfileWithBusiness(input.userId);
-    if (existing) return { ...existing, created: false };
+    const existingProfile = await this.findProfile(input.userId);
+    if (existingProfile) {
+      const existing = await this.findProfileWithBusiness(input.userId);
+      if (existing) return { ...existing, created: false };
+      throw new AppError('CONFLICT', 'La cuenta ya pertenece a la plataforma');
+    }
 
     try {
       const result = await this.prisma.$transaction(async (tx) => {
@@ -104,12 +131,19 @@ export class PrismaIdentityRepository implements IdentityRepository {
             email: input.email,
             fullName: input.fullName,
             role: 'OWNER',
+            active: true,
           },
-          select: { id: true, businessId: true, fullName: true, role: true },
+          select: { id: true, businessId: true, fullName: true, role: true, active: true },
         });
         return { business, profile };
       });
-      return { ...result, created: true };
+      if (!result.profile.businessId)
+        throw new AppError('INTERNAL_ERROR', 'El OWNER no tiene negocio asociado');
+      return {
+        business: result.business,
+        profile: { ...result.profile, businessId: result.profile.businessId },
+        created: true,
+      };
     } catch (err) {
       // Onboarding concurrente: otra transacción creó el perfil; ésta hizo rollback de su negocio.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
