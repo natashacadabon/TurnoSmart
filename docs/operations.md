@@ -205,10 +205,10 @@ coordinar primero esquema y backend; no puede inferirse de un merge ni del CI ve
 
 ## Recorrido de demo
 
-1. Iniciar sesión y completar onboarding.
-2. Crear un servicio y una regla de disponibilidad.
-3. Crear un cliente.
-4. Reservar un turno futuro.
+1. Iniciar sesión como ADMIN global y crear un negocio desde `/admin`.
+2. Invitar un OWNER, aceptar el enlace en una cuenta Auth de prueba y entrar al dashboard.
+3. Crear un servicio y una regla de disponibilidad.
+4. Crear un cliente y reservar un turno futuro.
 5. Confirmarlo, reprogramarlo o cancelarlo.
 6. Consultar el historial de eventos.
 7. Consultar el score y solicitar su explicación con Gemini si se configuró `GEMINI_API_KEY`.
@@ -222,7 +222,7 @@ La API guarda el turno y su evento en la misma transacción PostgreSQL. También
 
 Con `EMAIL_PROVIDER=disabled` (valor por defecto) los trabajos quedan en cola. Con un proveedor activo se mantienen el polling cada cinco segundos y Supabase Cron como recuperación. Los recordatorios se calculan restando horas reales del inicio UTC. El email y la interfaz muestran el horario en la zona del negocio.
 
-En **Configuración**, OWNER y ADMIN pueden guardar las preferencias de correo y de acciones públicas. Los nuevos negocios reciben correo de reserva activado y recordatorios de 48 y 24 horas. Se permiten hasta tres anticipaciones distintas entre 2, 6, 12, 24, 48 y 72 horas. Desactivar recordatorios cancela los trabajos pendientes disponibles. Cambiar anticipaciones reconcilia las reservas futuras, conservando los envíos ya procesados. Un trabajo que el proveedor ya está procesando puede terminar su entrega.
+En **Configuración**, el OWNER puede guardar las preferencias de correo y de acciones públicas. El ADMIN global no accede a esta configuración operativa. Los nuevos negocios reciben correo de reserva activado y recordatorios de 48 y 24 horas. Se permiten hasta tres anticipaciones distintas entre 2, 6, 12, 24, 48 y 72 horas. Desactivar recordatorios cancela los trabajos pendientes disponibles. Cambiar anticipaciones reconcilia las reservas futuras, conservando los envíos ya procesados. Un trabajo que el proveedor ya está procesando puede terminar su entrega.
 
 La confirmación, cancelación y solicitud de reprogramación por enlace tienen controles independientes. Cancelar y solicitar un cambio admiten un plazo mínimo. La configuración vigente se vuelve a comprobar al emitir, consultar y ejecutar enlaces, incluidos los emitidos antes del cambio de preferencias. El turno original sigue reservado hasta la aprobación del negocio.
 
