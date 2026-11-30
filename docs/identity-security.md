@@ -1,6 +1,6 @@
 # Identidad, seguridad, IA y observabilidad
 
-Bloques FINAL-10, FINAL-02, FINAL-05B y FINAL-08 (Yae). Describe el comportamiento del código en la rama `feat/final-yae-identidad-seguridad-ia`. La aceptación en un entorno publicado requiere la evidencia indicada al final.
+Bloques FINAL-10, FINAL-02, FINAL-05B y FINAL-08 (Yae), integrados mediante #57 y posteriormente en Main con #60. Describe el comportamiento del código; la aceptación en un entorno publicado requiere la evidencia indicada al final. El hosting vigente es Vercel/Render/Supabase; Azure se retiró por costos.
 
 ## Modelo de roles
 
@@ -121,7 +121,7 @@ En local, `docker:dev` toma `GEMINI_API_KEY` y `GEMINI_MODEL` de `.env.dev` (ign
 | Señal                                | Fuente                                      | Acción                                      |
 | ------------------------------------ | ------------------------------------------- | ------------------------------------------- |
 | `/ready` 503 dos veces seguidas      | Monitor HTTP externo (Render / UptimeRobot) | Revisar conexión a PostgreSQL y migraciones |
-| Log `dependency_unavailable`         | Logs de Render / App Service                | Ídem                                        |
+| Log `dependency_unavailable`         | Logs de Render                              | Ídem                                        |
 | Log `ai_circuit_open`                | Logs                                        | Revisar cuota y estado de Gemini            |
 | `errors` o `slowRequests` en aumento | `/metrics` con token                        | Revisar logs por `requestId`                |
 
@@ -136,7 +136,7 @@ En local, `docker:dev` toma `GEMINI_API_KEY` y `GEMINI_MODEL` de `.env.dev` (ign
 ## Evidencia pendiente en entorno publicado
 
 - Invitación real de un OWNER, aceptación, recuperación y enlace vencido con el SMTP del proyecto.
-- `migrate deploy` de las dos migraciones nuevas en Dev y luego Production (coordinado con Nati).
+- Consultar el estado real de las 16 migraciones mediante el [workflow por entorno](database-migrations.md) y verificar Production antes de publicar. Dev registró 16 aplicadas/verificadas en el run 46197963138; no repetirlas ni inferir el estado de Production a partir de Dev.
 - Consulta con la clave pública a `/rest/v1/customers` con un JWT de OWNER: debe responder 401/403.
 - Una explicación real de Gemini en el entorno publicado y el ensayo de caída de IA.
 - `/metrics` con y sin token, y el SHA de `/health` igual al del deploy.

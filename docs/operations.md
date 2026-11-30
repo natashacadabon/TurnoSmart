@@ -1,8 +1,12 @@
 # Operación y demo
 
+## Plataforma vigente
+
+La entrega usa Vercel para frontend, Render para backend y Supabase para PostgreSQL/Auth/Cron, con Dev y Production separados. Azure se dejó de utilizar por costos y no es un paso de la demo ni un fallback automático. Ver [costos](costs.md), [migraciones manuales](database-migrations.md) y [publicación Production](production-release.md). Los informes fechados siguientes conservan sus resultados históricos; no certifican el estado cloud actual.
+
 ## Validación local
 
-Usar Node.js 22 y configurar Supabase según el [README raíz](../README.md). `npm run docker:dev` aplica las migraciones y carga el seed local. Para preparar un entorno manual:
+Usar Node.js 22 y configurar Supabase según el [README raíz](../README.md). `npm run docker:dev` aplica las migraciones y carga el seed local. Los comandos siguientes son para una base **local o descartable autorizada**. Para Supabase remoto usar el workflow por entorno, no este procedimiento local:
 
 ```powershell
 npm ci
@@ -55,7 +59,7 @@ Resultados de validación:
 - `npm run prisma:generate --workspace=apps/backend`, build del backend, `npm run lint` y `npm run typecheck`: aprobados. Prisma se generó con URLs locales de diagnóstico, sin conectar a una base ni ejecutar migraciones.
 - `npm test`: 216 pruebas unitarias y 18 pruebas de instalación/infra aprobadas. `npm run test:config --workspace=apps/frontend`: 52 aprobadas.
 - Playwright contra el standalone de producción en Node 22: nueve escenarios aprobados de reserva, navegación, notificaciones y acciones públicas, con respuestas HTTP simuladas. Se corrigió una medición intermitente del test móvil: ambos rectángulos se leen en una sola evaluación, conservando una condición estricta de separación.
-- `npm run format:check`: falla por 77 archivos preexistentes fuera de este parche. Los manifiestos, lockfile y ajuste del test cumplen Prettier. Este gate continúa pendiente y no se omitió ni flexibilizó.
+- En esa ejecución, `npm run format:check` falló por 77 archivos preexistentes fuera del parche. El gate se conservó; la evidencia posterior de [CI #144](https://github.com/natashacadabon/TurnoSmart/actions/runs/46190471194) ya registra formato aprobado. Revalidar el candidato final, sin presentar ese fallo histórico como estado vigente.
 
 CI y Vercel CLI 65.9.0 conservan sus workflows: Node 22 satisface sus engines y la instalación desde la raíz mantiene npm workspaces y el build de shared anterior al frontend. No se ejecutaron workflows remotos ni despliegues; la corrección del checkout no equivale a actualizar entornos publicados. Repetir las auditorías antes de publicar porque pueden aparecer avisos nuevos.
 
@@ -283,7 +287,7 @@ En Configuración, la vista previa usa la misma plantilla HTML que Resend con da
 
 ### Validación en el entorno publicado
 
-- Antes de publicar el backend, aplicar las seis migraciones nuevas en su orden mediante `npm run prisma:migrate --workspace=apps/backend`, incluidas `20261125000100_configurable_reminder_kind` y después `20261125000200_notification_preferences`, y verificar que un turno confirmado de la versión anterior conserva su horario, confirmación e historial. La actualización copia las preferencias anteriores de recordatorios y confirmación. Los valores predeterminados nuevos solo se aplican a negocios nuevos.
+- Antes de publicar el backend, consultar `status` y aplicar únicamente las pendientes mediante el [workflow por entorno](database-migrations.md), respetando el orden de Prisma y el backup previo. El repositorio tiene 16 migraciones; ese conteo no demuestra cuáles están aplicadas en cloud. Verificar que un turno confirmado anterior conserve horario, confirmación e historial. Las migraciones de preferencias conservan valores anteriores; los predeterminados nuevos sólo se aplican a negocios nuevos.
 - Reservar con un destinatario de prueba. Abrir el enlace de alta, confirmar asistencia y revisar el estado, el historial y el correo de confirmación.
 - Solicitar un cambio con un slot propuesto. Comprobar que la agenda conserva el turno original hasta la aprobación, que el correo muestra el nuevo horario y que los enlaces anteriores dejan de servir. Repetir con un rechazo y comprobar que se mantiene la reserva.
 - Con la agenda del personal abierta, cancelar desde el enlace del cliente y enviar una solicitud de reprogramación de otro turno. Comprobar actualización automática, contador y toast sin recargar. Verificar que no se repite el toast en las consultas siguientes, que el aviso sigue sin leer y que la solicitud conserva su horario original. Repetir al volver a una pestaña que estaba oculta.

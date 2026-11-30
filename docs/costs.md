@@ -1,13 +1,27 @@
-# Créditos y costos (A11)
+# Costos y decisión de infraestructura
 
 Objetivo: USD 0 de dinero personal. Lo que consume créditos se registra como costo aunque el desembolso sea cero.
-Precios públicos consultados el 19/10/2026 (East US, USD, sin impuestos); no reemplazan las condiciones de la cuenta.
+Actualización documental: **29/11/2026**. No se consultó facturación ni se modificaron recursos cloud en esta revisión.
 
-La configuración actual prevé Vercel para el frontend y Render para el backend de Dev. El uso de Azure se considera para la ventana de checkpoint. Los envíos reales requieren un dominio verificado en Resend. Registrar el consumo de correo en el entorno que lo active. Ver [infraestructura](../infra/README.md) y [operación de notificaciones](operations.md#notificaciones-de-turnos).
+## Decisión vigente: dejar Azure por costos
+
+Dejamos de utilizar Azure en la entrega para reducir costos operativos, evitar consumir crédito adicional y no depender de un eventual recurso pago. No se atribuye un importe de gasto real a esta decisión ni se afirma que se hayan eliminado recursos o cargos de una cuenta. Los archivos Azure se conservan como antecedentes, sin ser un requisito para desplegar o demostrar el proyecto.
+
+La arquitectura vigente es Vercel para el frontend, Render para los dos backends Dev/Production y dos proyectos Supabase independientes para PostgreSQL/Auth/Cron. Resend se utiliza para correo; Gemini es opcional. La publicación no contempla upgrades automáticos, proveedores nuevos ni fallback a Azure. Ver [decisión registrada](../AI-DECISIONS.md#2026-11-29---retiro-de-azure-del-alcance-operativo-por-costos).
+
+| Componente         | Control de costo para la entrega                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Vercel             | Mantener Hobby y confirmar elegibilidad antes del dispatch; sin add-ons ni upgrades automáticos.                   |
+| Render             | Mantener los servicios existentes y el alcance Free; no crear otro backend o mantenerlo despierto artificialmente. |
+| Supabase           | Reutilizar los proyectos separados Dev/Production; revisar cuotas y disponibilidad en sus cuentas.                 |
+| Resend / Auth SMTP | Registrar envíos y cuotas; conservar el máximo de tres recordatorios y remitente verificado.                       |
+| Gemini             | Configuración opcional con límites; la app debe seguir operando ante falta de clave o cuota.                       |
+
+Usar planes gratuitos no garantiza disponibilidad continua ni costo cero fuera de sus límites. Revisar consumo real, cuotas y condiciones de las cuentas antes de la demo. Guardar el registro del candidato publicado con su fecha; las cifras de octubre siguientes son históricas y no sirven como saldo actual. Ver [infraestructura](../infra/README.md) y [operación de notificaciones](operations.md#notificaciones-de-turnos).
 
 ## Relevamiento histórico de la cuenta
 
-Relevado por A el 23/10/2026. Los IDs de suscripción y de cuenta de facturación se omiten a propósito.
+Relevado por A el 23/10/2026. Precios públicos consultados el 19/10/2026 (East US, USD, sin impuestos). No describe recursos ni saldos actuales ni habilita retomar Azure. Los IDs de suscripción y de cuenta de facturación se omiten a propósito.
 
 | Dato                                        | Valor                                                                                                                                                                                     | Fuente / fecha                                                            |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -29,13 +43,13 @@ Relevado por A el 23/10/2026. Los IDs de suscripción y de cuenta de facturació
 
 No sumar beneficios de los tres integrantes ni asumir créditos de Vercel, Supabase o Google.
 
-## Presupuesto interno
+## Presupuesto interno histórico (no vigente)
 
 - Techo propuesto: **USD 2 brutos** en Azure para el checkpoint (sujeto a saldo y aprobación del equipo).
 - Alertas al 25 %, 50 %, 80 % y 100 %. Los budgets avisan, no detienen recursos.
 - Gemini: sólo Free; un fallo de cuota nunca pasa a uso pago silenciosamente.
 
-## Estimación por ventana
+## Estimación histórica por ventana (octubre/noviembre)
 
 | Ventana   | Fecha | Horas máx. | B1 bruto (si se usa) | Escenario base |
 | --------- | ----- | ---------- | -------------------- | -------------- |
@@ -47,7 +61,7 @@ No sumar beneficios de los tres integrantes ni asumir créditos de Vercel, Supab
 
 Sensibilidad si se agotan franquicias: logs USD 0,184 + Actions USD 0,720 + IA paid hipotética USD 0,104 → hasta ~USD 1,25.
 
-## Ledger por ventana (completar después de cada cierre)
+## Ledger histórico por ventana
 
 | Ventana | Operador / verificador | Inicio–fin real | Recursos creados | SKU | Costo estimado | Costo real (proveedor) | Inventario vacío verificado | Notas |
 | ------- | ---------------------- | --------------- | ---------------- | --- | -------------- | ---------------------- | --------------------------- | ----- |

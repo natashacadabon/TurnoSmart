@@ -22,10 +22,13 @@ Desde la raíz del monorepo:
 
 ```sh
 npm run prisma:generate --workspace=apps/backend
+# Sólo base local/descartable autorizada; para cloud usar el workflow por entorno.
 npm run prisma:migrate --workspace=apps/backend
 npm run dev:backend
 ```
 
 El puerto por defecto es 4000. `GET /health` informa el estado del proceso y la versión. `GET /ready` comprueba PostgreSQL. `GET /metrics` devuelve los contadores de la instancia.
+
+El hosting vigente es Render con servicios y proyectos Supabase independientes para Dev/Production. Azure se dejó de utilizar por costos. Las [migraciones cloud](../../docs/database-migrations.md) usan el workflow manual; Production sigue el [runbook de publicación](../../docs/production-release.md), con backup y SHA idéntico al frontend. En producción, `/metrics` requiere `METRICS_TOKEN` y sin configurarlo responde 404.
 
 Las pruebas unitarias se ejecutan con `npm test` en la raíz. Para las pruebas contra PostgreSQL, usar una base descartable migrada con `npm run test:integration`. Consultar la [guía de pruebas](../../tests/README.md), las [instrucciones del seed](prisma/README.md) y el [backlog](../../docs/backlog.md).

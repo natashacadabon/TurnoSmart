@@ -1,5 +1,7 @@
 # Estabilización de CI/CD — 26/11/2026
 
+> **Informe histórico.** Inventario, SHA, fallos y tareas manuales describen esa auditoría; no son el estado actual de las cuentas. La entrega vigente dejó Azure por costos y usa Vercel/Render/Supabase. Consultar [costos](costs.md), [backlog](backlog.md) y el [runbook Production](production-release.md) para el procedimiento actual. Las PR #57–#60 y los cambios posteriores no se reinterpretan como validaciones ejecutadas en este informe.
+
 ## Diagnóstico y alcance
 
 Los backends vigentes funcionan. Los indicadores rojos no representan una caída
