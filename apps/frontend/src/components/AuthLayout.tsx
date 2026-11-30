@@ -5,7 +5,13 @@ import type { ReactNode } from 'react';
 import { Brand } from './ui';
 
 /** Pantallas sin sesión: tarjeta centrada sobre el fondo del dashboard. */
-export function AuthLayout({ children }: { children: ReactNode }) {
+export function AuthLayout({
+  children,
+  maxWidth = 420,
+}: {
+  children: ReactNode;
+  maxWidth?: number;
+}) {
   return (
     <Box
       component="main"
@@ -17,7 +23,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         bgcolor: 'background.default',
       }}
     >
-      <Stack sx={{ width: '100%', maxWidth: 420, gap: 3 }}>
+      <Stack sx={{ width: '100%', maxWidth, gap: 3 }}>
         <Brand />
         <Card>
           <CardContent

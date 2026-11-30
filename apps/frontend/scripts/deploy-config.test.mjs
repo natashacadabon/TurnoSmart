@@ -1027,6 +1027,80 @@ test('El alias es estable por PR y rechaza colisiones o revisiones obsoletas', a
   }
 });
 
+test('Docker del backend permanece dentro de Quality Checks sin repetir ni omitir controles', () => {
+  const ci = yaml.load(readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8'));
+  const quality = ci.jobs.quality;
+  const docker = quality.steps.find((step) => step.run?.includes('docker build'));
+  assert(docker, 'La imagen debe validarse en CI');
+  assert.equal(docker.if, undefined);
+  assert.equal(docker['continue-on-error'], undefined);
+  assert.equal(quality['continue-on-error'], undefined);
+  assert(!JSON.stringify(docker).includes('secrets.'));
+  assert(docker.run.includes('--file infra/render/Dockerfile'));
+  assert(docker.run.includes('--production-image'));
+  assert(docker.run.includes('--read-only'));
+  for (const name of ['Run ESLint', 'Type check', 'Unit tests', 'Build backend']) {
+    const index = quality.steps.findIndex((step) => step.name === name);
+    assert(index >= 0 && index < quality.steps.indexOf(docker));
+  }
+  const file = readFileSync(join(repo, 'infra/render/Dockerfile'), 'utf8');
+  assert(!/npm (?:test|run (?:lint|typecheck|prisma:migrate|prisma:seed))/.test(file));
+  assert(file.includes('npm ci --omit=dev'));
+  assert(file.includes('USER node'));
+  assert(file.includes('CMD ["node", "apps/backend/dist/index.js"]'));
+});
+
+test('Frontend Docker valida standalone y Trivy sin secretos ni omisiones del gate', () => {
+  const { quality } = yaml.load(readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8')).jobs;
+  const build = quality.steps.find(
+    (step) => step.name === 'Build and smoke test frontend Docker image',
+  );
+  const scan = quality.steps.find((step) => step.id === 'docker-trivy');
+  assert(build && scan);
+  assert.equal(build.if, undefined);
+  assert.equal(scan.if, undefined);
+  assert.equal(scan['continue-on-error'], undefined);
+  assert(
+    quality.steps.indexOf(build) >
+      quality.steps.findIndex((step) => step.name === 'Build frontend for CI'),
+  );
+  assert(quality.steps.indexOf(scan) > quality.steps.indexOf(build));
+  assert(build.run.includes('--network none --read-only'));
+  assert(build.run.includes('infra/frontend/check-runtime.mjs'));
+  assert(!JSON.stringify([build, scan]).includes('secrets.'));
+  assert(scan.run.includes('for component in backend frontend'));
+  assert(scan.run.includes('trivy-scan.sh'));
+  const scanner = readFileSync(join(repo, 'infra/security/trivy-scan.sh'), 'utf8');
+  assert.match(scanner, /ghcr\.io\/aquasecurity\/trivy@sha256:[0-9a-f]{64}/);
+  assert(scanner.includes('--exit-code 0'));
+  assert(scanner.includes('node "$root/infra/security/docker-gate.mjs"'));
+  assert(scanner.includes('set -euo pipefail'));
+  assert(!scanner.includes('--severity'));
+  assert(scanner.includes('--scanners vuln,secret'));
+  assert(!scanner.includes('--ignore-unfixed'));
+  assert(!scanner.includes('/var/run/docker.sock'));
+  const file = readFileSync(join(repo, 'infra/frontend/Dockerfile'), 'utf8');
+  const args = [...file.matchAll(/^ARG ([A-Z_]+)/gm)].map((match) => match[1]);
+  assert.deepEqual(args, [
+    'NODE_IMAGE',
+    'NEXT_PUBLIC_USE_AZURE',
+    'NEXT_PUBLIC_API_URL_RENDER',
+    'NEXT_PUBLIC_API_URL_AZURE',
+    'NEXT_PUBLIC_SUPABASE_URL',
+    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+  ]);
+  assert(file.includes('npm ci --include=dev'));
+  assert(file.includes('verify:public-build'));
+  assert(file.includes('/.next/standalone/'));
+  assert(file.includes('/.next/static/'));
+  assert(file.includes('USER node'));
+  assert(file.includes('CMD ["node", "start.mjs"]'));
+  const ignore = readFileSync(join(repo, 'infra/frontend/Dockerfile.dockerignore'), 'utf8');
+  assert(ignore.includes('**/.env.*'));
+  assert(ignore.includes('**/node_modules/**'));
+  assert(ignore.includes('**/.next/**'));
+});
+
 test('Preview separa codigo de la PR, secretos y definicion del workflow', () => {
   const ci = yaml.load(readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8'));
   const preview = yaml.load(
@@ -1516,6 +1590,16 @@ test('Artefacto y bundle publicado deben coincidir byte por byte', async (t) => 
     /distinto/,
   );
   await assert.rejects(verifyPublished(root, 'https://attacker.example.com', request), /invalida/);
+  // Container Runtime: compara contra el .next/static extraido de la imagen publicada.
+  write('container-static/_next/static/chunks/app.js', 'correct-bundle');
+  write('container-static/_next/static/chunks/lazy-api.js', 'correct-bundle');
+  const containerStatic = join(root, 'container-static');
+  await verifyPublished(root, 'https://demo.vercel.app', request, undefined, containerStatic);
+  write('container-static/_next/static/chunks/lazy-api.js', 'image-bundle');
+  await assert.rejects(
+    verifyPublished(root, 'https://demo.vercel.app', request, undefined, containerStatic),
+    /distinto/,
+  );
   write('.vercel/output/static/_next/static/chunks/app.js', 'stale');
   assert.throws(() => verifyOutput(root), /no coincide/);
 });

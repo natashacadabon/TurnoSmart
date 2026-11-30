@@ -29,7 +29,7 @@ interface AuthValue {
   /** Envía el correo de recuperación. No revela si la cuenta existe. */
   requestPasswordReset(email: string): Promise<void>;
   /** Registro público: crea la cuenta y envía el correo de verificación. No revela si ya existía. */
-  signUp(email: string, password: string): Promise<void>;
+  signUp(email: string, password: string, fullName?: string): Promise<void>;
   /**
    * Define la contraseña de la sesión abierta por un enlace de invitación o recuperación y
    * devuelve la cuenta resuelta (null si la API no respondió).
@@ -142,11 +142,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearSession();
   }, [clearSession]);
 
-  const signUp = useCallback(async (email: string, password: string) => {
+  const signUp = useCallback(async (email: string, password: string, fullName?: string) => {
     const { error } = await getSupabase().auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: authCallbackUrl(window.location.origin, 'verify') },
+      options: {
+        emailRedirectTo: authCallbackUrl(window.location.origin, 'verify'),
+        ...(fullName && { data: { full_name: fullName } }),
+      },
     });
     if (error) throw new Error(authErrorMessage(error));
   }, []);

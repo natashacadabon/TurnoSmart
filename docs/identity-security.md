@@ -34,9 +34,11 @@ Fuente única: `PERMISSIONS` en `packages/shared/src/identity.ts`. Todos los per
 
 No hay alta pública de negocios: `POST /api/onboarding` responde 403. Un OWNER llega a su negocio así:
 
-1. El ADMIN crea el negocio e invita al OWNER desde `/admin`; recibe un token y se lo pasa al invitado.
-2. El invitado crea su cuenta en `/register` **con el mismo email** de la invitación y la verifica con el enlace del correo.
-3. Al abrir el enlace llega a `/onboarding`, pega el token y queda como OWNER (`POST /api/admin/owner-invitations/accept`).
+1. El ADMIN crea el negocio e invita al OWNER desde `/admin`; el backend envía un correo con enlace y token mediante el proveedor existente. El token también puede copiarse desde el panel.
+2. Al abrir `/onboarding#token=…` sin sesión se muestra primero `/register`: nombre completo (máximo 120 caracteres), **el mismo email** de la invitación, contraseña y repetición. El token se guarda sólo en sessionStorage y no se envía al registro de Supabase. Quien ya tenga cuenta puede elegir Iniciá sesión.
+3. El invitado verifica el correo y se autentica. Recién entonces se muestra la aceptación del token y se precarga el nombre del registro. El invitado revisa y pulsa Aceptar invitación (`POST /api/admin/owner-invitations/accept`). Abrir el enlace o registrarse no asigna un rol; el token temporal se elimina al aceptar. Si la verificación se abrió en otra pestaña, volver a abrir el enlace original o copiar el token del correo: sessionStorage no se comparte entre pestañas.
+
+Las invitaciones del panel usan `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` y el origen de `APPOINTMENT_ACTIONS_URL` del backend del entorno. No usan el SMTP de Supabase Auth, que sigue enviando verificación y recuperación. `console` sólo simula en local; `disabled` rechaza nuevas invitaciones sin revocar las existentes. El envío ocurre después del commit, con timeout e idempotencia del proveedor. Si falla, la API informa que la invitación quedó guardada y permite reenvío manual. No se agregan reintentos de Cron para invitaciones: la cola existente está ligada a turnos. Reenviar crea otro token y revoca los anteriores; la lista muestra sólo el último por email y negocio, conservando el historial en BD.
 
 | Ruta               | Uso                                                                                                         |
 | ------------------ | ----------------------------------------------------------------------------------------------------------- |

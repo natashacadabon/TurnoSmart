@@ -46,6 +46,7 @@ it('limita el modo Docker a los servicios locales exactos y requiere desarrollo'
     SUPABASE_URL: 'http://auth-gateway:8080',
   };
   expect(readSeedConfig(env).projectRef).toBeNull();
+  expect(readSeedConfig(env).dockerLocal).toBe(true);
   for (const invalid of [
     { ...env, DIRECT_URL: localEnv().DIRECT_URL },
     { ...env, SUPABASE_URL: 'https://example.com' },
@@ -81,6 +82,7 @@ it('permite el seed local desde Windows pero rechaza destinos remotos y parametr
 describe('seed: autorizacion Cloud sin red', () => {
   it('admite unicamente el proyecto autorizado con triple coincidencia y confirmacion', () => {
     expect(readSeedConfig(remoteEnv()).projectRef).toBe(authorizedRef);
+    expect(readSeedConfig(remoteEnv()).dockerLocal).toBe(false);
     const direct = `postgresql://postgres@db.${authorizedRef}.supabase.co:5432/postgres?sslmode=require`;
     expect(readSeedConfig({ ...remoteEnv(), DATABASE_URL: direct }).projectRef).toBe(authorizedRef);
     expect(
@@ -518,6 +520,64 @@ function memoryPrisma() {
 }
 
 describe('seed: repeticion y aislamiento del runner con dobles', () => {
+  it('adapta sólo el ADMIN local del seed antiguo y conserva datos e idempotencia', async () => {
+    const { prisma, rows } = memoryPrisma();
+    const data = buildSeedData(now);
+    const profiles = data.accounts.map((a) => ({ ...a, id: randomUUID() }));
+    const admin = profiles[0]!;
+    const legacy = {
+      ...admin,
+      businessId: data.businesses[0]!.id,
+      role: 'OWNER',
+      fullName: 'Owner Demo 1',
+      active: false,
+    };
+    rows().business!.set(data.businesses[0]!.id, data.businesses[0]!);
+    rows().profile!.set(admin.id, legacy);
+    const untouched = { id: randomUUID(), name: 'Negocio ajeno' };
+    rows().business!.set(untouched.id, untouched);
+    const options = { legacyLocalAdminId: admin.id };
+    const first = await seedDomain(prisma, data, profiles, options);
+    expect(rows().profile!.get(admin.id)).toMatchObject({
+      id: admin.id,
+      role: 'ADMIN',
+      businessId: null,
+      email: SEED_ADMIN_EMAIL,
+      active: false,
+    });
+    expect(rows().business!.get(untouched.id)).toEqual(untouched);
+    expect(await seedDomain(prisma, data, profiles, options)).toEqual(first);
+  });
+
+  it.each(['unverified-id', 'foreign-business', 'changed-business', 'changed-profile'])(
+    'la compatibilidad local sigue rechazando %s sin cambios parciales',
+    async (scenario) => {
+      const { prisma, rows } = memoryPrisma();
+      const data = buildSeedData(now);
+      const profiles = data.accounts.map((a) => ({ ...a, id: randomUUID() }));
+      const admin = profiles[0]!;
+      const demo = data.businesses[0]!;
+      rows().business!.set(demo.id, {
+        ...demo,
+        ...(scenario === 'changed-business' && { name: 'Negocio real' }),
+      });
+      const legacy = {
+        ...admin,
+        businessId: scenario === 'foreign-business' ? randomUUID() : demo.id,
+        role: 'OWNER',
+        fullName: scenario === 'changed-profile' ? 'Cuenta real' : 'Owner Demo 1',
+      };
+      rows().profile!.set(admin.id, legacy);
+      await expect(
+        seedDomain(prisma, data, profiles, {
+          legacyLocalAdminId: scenario === 'unverified-id' ? randomUUID() : admin.id,
+        }),
+      ).rejects.toThrow(/otro perfil/);
+      expect(rows().profile!.get(admin.id)).toEqual(legacy);
+      expect(rows().customer!.size).toBe(0);
+    },
+  );
+
   it.each([
     ['profile', 'profiles'],
     ['business', 'businesses'],

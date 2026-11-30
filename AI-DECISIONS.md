@@ -810,6 +810,35 @@ Consulta enviada: _fecha, canal_ · Respuesta: _fecha, quien respondio, texto re
 
 ---
 
+## 2026-11-30 - Integración de hardening tras separar invitaciones
+
+La rama `feat/production-hardening` se creó desde `b7a9380`, anterior a la base
+actual de Dev. Invitaciones ya estaba integrada por la PR #66 (`5b2fda2`). El revert
+`32faff3` retiró correctamente de invitaciones dos pruebas que dependían de Docker;
+el problema fue no recuperarlas en hardening y retirar también sus pasos de CI en
+`079ddf6`. No se revierte nuevamente el cambio dentro de la rama de invitaciones.
+
+Se integró Dev mediante el merge commit `f233430` en hardening y se resolvieron los
+cruces conservando los dos grupos de tests (Auth y Container Runtime), los controles
+CI/SHA/backend antes del build, la cola Production y la metadata del SHA al publicar.
+Las pruebas Docker se recuperan desde `371afbb`, adaptadas al gate compartido actual
+y al ARG de selección de imagen `NODE_IMAGE`, sin ampliar secretos ni permisos.
+Se recuperan build/smoke de ambas imágenes y el escaneo Trivy obligatorio en Quality
+Checks; los reportes publicados son únicamente los sanitizados del helper existente.
+
+Se verificaron 84 tests de configuración, 11 del gate, 54 de administración/seeds y
+typechecks de ambos workspaces con Node 22. Se extendió la cobertura ESLint a los
+nuevos directorios frontend/security/container de infra y se corrigieron dos escapes
+redundantes del smoke que hasta entonces no estaban controlados. La revisión estática
+independiente no detectó pérdidas de los controles Dev/Production de la integración.
+El código funcional, shared, lockfile y Docker Dev coinciden con Dev después de la
+integración. Durante la validación no se ejecutaron migraciones ni despliegues. El
+equipo autorizó posteriormente commits, push y una PR hacia Dev para iniciar pruebas.
+Docker Engine estaba detenido: no se atribuyen builds,
+smokes de contenedor ni escaneos nuevos a esta corrección. Los CVE pendientes y la
+comparación Bookworm/Trixie siguen requiriendo su validación independiente; no se
+eliminan controles ni se aceptan excepciones para presentar un CI verde.
+
 ## Plantilla para nuevas decisiones
 
 ### YYYY-MM-DD - Titulo de la decision

@@ -32,12 +32,20 @@ jobs:
       pr: ${{ steps.select.outputs.pr }}
       sha: ${{ steps.select.outputs.sha }}
       branch: ${{ steps.select.outputs.branch }}
+      runtime: ${{ steps.runtime.outputs.value }}
     steps:
       - name: Checkout trusted scripts
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      # Se resuelve una sola vez por run: todos los jobs usan el mismo runtime.
+      - name: Resolve frontend runtime
+        id: runtime
+        env:
+          VERCEL_FRONTEND_RUNTIME: ${{ vars.VERCEL_FRONTEND_RUNTIME_PREVIEW || vars.VERCEL_FRONTEND_RUNTIME || 'native' }}
+        run: node infra/vercel/container/container.mjs runtime >> "$GITHUB_OUTPUT"
 
       - name: Select eligible revision
         id: select
@@ -122,6 +130,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      image_id: ${{ steps.image.outputs.id }}
     defaults:
       run:
         shell: bash
@@ -147,6 +157,7 @@ jobs:
           path: .
 
       - name: Build and verify prebuilt
+        if: needs.select.outputs.runtime != 'container'
         run: |
           set -a
           # shellcheck source=/dev/null
@@ -157,7 +168,32 @@ jobs:
           node apps/frontend/scripts/deploy-config.mjs output
           node apps/frontend/scripts/deploy-config.mjs standalone-output
 
+      # Container Runtime: mismo Dockerfile de produccion, build args publicos ya
+      # sanitizados y smoke readonly sin red. Trivy corre en deploy con scripts confiables.
+      - name: Build and smoke test container image
+        id: image
+        if: needs.select.outputs.runtime == 'container'
+        run: |
+          set -a
+          # shellcheck source=/dev/null
+          source .vercel/.env.preview.local
+          set +a
+          bash infra/frontend/build-image.sh turnosmart-frontend:preview
+          mkdir -p "$RUNNER_TEMP/frontend-image"
+          docker save --output "$RUNNER_TEMP/frontend-image/image.tar" turnosmart-frontend:preview
+          echo "id=$(docker image inspect --format '{{.Id}}' turnosmart-frontend:preview)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload container image
+        if: needs.select.outputs.runtime == 'container'
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-image
+          path: ${{ runner.temp }}/frontend-image/image.tar
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Upload prebuilt output
+        if: needs.select.outputs.runtime != 'container'
         uses: actions/upload-artifact@v7
         with:
           name: vercel-output
@@ -206,13 +242,37 @@ jobs:
           node-version: '22'
 
       - name: Download prebuilt output
+        if: needs.select.outputs.runtime != 'container'
         uses: actions/download-artifact@v8
         with:
           name: vercel-output
           path: .vercel/output
 
       - name: Validate downloaded prebuilt output
+        if: needs.select.outputs.runtime != 'container'
         run: node apps/frontend/scripts/deploy-config.mjs standalone-output
+
+      - name: Download container image
+        if: needs.select.outputs.runtime == 'container'
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-image
+          path: ${{ runner.temp }}/frontend-image
+
+      # Gate HIGH/CRITICAL con scripts de la rama confiable; el tar es solo datos.
+      - name: Scan container image with Trivy
+        id: trivy
+        if: needs.select.outputs.runtime == 'container'
+        run: bash infra/security/trivy-scan.sh "$RUNNER_TEMP/frontend-image/image.tar" frontend "$RUNNER_TEMP/docker-security"
+
+      - name: Upload sanitized Trivy report
+        if: ${{ !cancelled() && steps.trivy.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-trivy-preview
+          path: ${{ runner.temp }}/docker-security/*.sanitized.json
+          retention-days: 3
+          if-no-files-found: warn
 
       - name: Check current revision
         id: revision
@@ -233,6 +293,17 @@ jobs:
           PR_NUMBER: ${{ needs.select.outputs.pr }}
           PR_SHA: ${{ needs.select.outputs.sha }}
 
+      # Publica por digest la misma imagen escaneada y genera un Dockerfile.vercel de una linea.
+      - name: Push verified container image
+        id: image
+        if: needs.select.outputs.runtime == 'container' && steps.revision.outputs.existing == ''
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_VCR_IMAGE: ${{ vars.VERCEL_VCR_IMAGE }}
+          IMAGE_ID: ${{ needs.build.outputs.image_id }}
+          IMAGE_TAG: ${{ needs.select.outputs.sha }}
+        run: bash infra/vercel/container/push-image.sh "$RUNNER_TEMP/frontend-image/image.tar" "$RUNNER_TEMP/vercel-container"
+
       - name: Upload prebuilt
         id: upload
         if: steps.revision.outputs.existing == ''
@@ -240,13 +311,21 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           PR_NUMBER: ${{ needs.select.outputs.pr }}
           PR_SHA: ${{ needs.select.outputs.sha }}
+          FRONTEND_RUNTIME: ${{ needs.select.outputs.runtime }}
+          CONTAINER_STAGE: ${{ steps.image.outputs.stage }}
         run: |
           : "${VERCEL_TOKEN:?Configurar VERCEL_TOKEN}" "${VERCEL_ORG_ID:?Configurar VERCEL_ORG_ID}" "${VERCEL_PROJECT_ID:?Configurar VERCEL_PROJECT_ID}"
           identity="turnosmartDevRepository=$GITHUB_REPOSITORY_ID"
           if [[ -n "$PR_NUMBER" ]]; then
             identity="turnosmartPullRequest=$GITHUB_REPOSITORY_ID-$PR_NUMBER"
           fi
-          url=$(npx --yes "vercel@$VERCEL_CLI_VERSION" deploy --prebuilt --archive=tgz --yes --environment=preview \
+          # Container Runtime no admite --prebuilt: Vercel construye solo el FROM por digest.
+          deploy=(deploy --prebuilt --archive=tgz)
+          if [[ "${FRONTEND_RUNTIME:-native}" == container ]]; then
+            cd "${CONTAINER_STAGE:?Falta el contexto del contenedor verificado}"
+            deploy=(deploy --archive=tgz --meta turnosmartRuntime=container)
+          fi
+          url=$(npx --yes "vercel@$VERCEL_CLI_VERSION" "${deploy[@]}" --yes --environment=preview \
             --meta "$identity" \
             --meta "turnosmartMergeSha=$PR_SHA" --token="$VERCEL_TOKEN")
           [[ "$url" =~ ^https://[a-zA-Z0-9-]+\.vercel\.app/?$ ]]

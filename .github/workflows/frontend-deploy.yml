@@ -74,7 +74,7 @@ jobs:
     if: ${{ !cancelled() && needs.preflight.result == 'success' }}
 
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -105,6 +105,12 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+
+      - name: Resolve frontend runtime
+        id: runtime
+        env:
+          VERCEL_FRONTEND_RUNTIME: ${{ vars[inputs.target == 'azure' && 'VERCEL_FRONTEND_RUNTIME_PREVIEW' || 'VERCEL_FRONTEND_RUNTIME_PRODUCTION'] || vars.VERCEL_FRONTEND_RUNTIME || 'native' }}
+        run: node infra/vercel/container/container.mjs runtime >> "$GITHUB_OUTPUT"
 
       - name: Revalidate Production candidate after queue
         if: env.DEPLOY_TARGET == 'production'
@@ -145,6 +151,7 @@ jobs:
           npx --yes "vercel@$VERCEL_CLI_VERSION" pull --yes --environment="$DEPLOY_TARGET" "${branch[@]}" --token="$VERCEL_TOKEN"
 
       - name: Build and verify prebuilt
+        if: steps.runtime.outputs.value != 'container'
         env:
           CHECKPOINT: ${{ inputs.target == 'azure' }}
           CHECKPOINT_RENDER_URL: ${{ inputs.api_url_render }}
@@ -167,6 +174,44 @@ jobs:
           npm run verify:public-build --workspace=apps/frontend
           node apps/frontend/scripts/deploy-config.mjs output
 
+      # Container Runtime: mismo Dockerfile de produccion y mismos NEXT_PUBLIC_* validados
+      # por prepare; build args publicos solamente, smoke readonly sin red y gate Trivy.
+      - name: Build, smoke test and scan container image
+        id: image-build
+        if: steps.runtime.outputs.value == 'container'
+        env:
+          CHECKPOINT: ${{ inputs.target == 'azure' }}
+          CHECKPOINT_RENDER_URL: ${{ inputs.api_url_render }}
+          CHECKPOINT_AZURE_URL: ${{ inputs.api_url_azure }}
+          EXPECTED_DEV_API: ${{ vars.EXPECTED_DEV_API }}
+          EXPECTED_DEV_SUPABASE: ${{ vars.EXPECTED_DEV_SUPABASE }}
+          EXPECTED_PRODUCTION_API: ${{ vars.EXPECTED_PRODUCTION_API }}
+          EXPECTED_PRODUCTION_SUPABASE: ${{ vars.EXPECTED_PRODUCTION_SUPABASE }}
+        run: |
+          env_file=$(node apps/frontend/scripts/deploy-config.mjs prepare)
+          set -a
+          # shellcheck source=/dev/null
+          source "$env_file"
+          set +a
+          bash infra/frontend/build-image.sh "turnosmart-frontend:$DEPLOY_TARGET"
+          mkdir -p "$RUNNER_TEMP/frontend-image" "$RUNNER_TEMP/container-static/_next"
+          docker save --output "$RUNNER_TEMP/frontend-image/image.tar" "turnosmart-frontend:$DEPLOY_TARGET"
+          bash infra/security/trivy-scan.sh "$RUNNER_TEMP/frontend-image/image.tar" frontend "$RUNNER_TEMP/docker-security"
+          # Copia sin ejecutar la imagen: referencia para comparar el bundle publicado.
+          container=$(docker create "turnosmart-frontend:$DEPLOY_TARGET")
+          docker cp "$container:/app/apps/frontend/.next/static" "$RUNNER_TEMP/container-static/_next/static"
+          docker rm "$container" >/dev/null
+          echo "id=$(docker image inspect --format '{{.Id}}' "turnosmart-frontend:$DEPLOY_TARGET")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload sanitized Trivy report
+        if: ${{ !cancelled() && steps.image-build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-trivy-${{ env.DEPLOY_TARGET }}
+          path: ${{ runner.temp }}/docker-security/*.sanitized.json
+          retention-days: 3
+          if-no-files-found: warn
+
       - name: Check current revision
         uses: actions/github-script@v8
         with:
@@ -174,16 +219,34 @@ jobs:
             const { assertCurrentRevision } = await import(`${process.env.GITHUB_WORKSPACE}/apps/frontend/scripts/deploy-config.mjs`);
             await assertCurrentRevision(github, context);
 
+      - name: Push verified container image
+        id: image
+        if: steps.runtime.outputs.value == 'container'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_VCR_IMAGE: ${{ vars.VERCEL_VCR_IMAGE }}
+          IMAGE_ID: ${{ steps.image-build.outputs.id }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: bash infra/vercel/container/push-image.sh "$RUNNER_TEMP/frontend-image/image.tar" "$RUNNER_TEMP/vercel-container"
+
       - name: Upload prebuilt
         id: upload
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          FRONTEND_RUNTIME: ${{ steps.runtime.outputs.value }}
+          CONTAINER_STAGE: ${{ steps.image.outputs.stage }}
         run: |
           flags=(--environment=preview)
           if [[ "$DEPLOY_TARGET" == production ]]; then
             flags=(--prod --skip-domain)
           fi
-          url=$(npx --yes "vercel@$VERCEL_CLI_VERSION" deploy --prebuilt --archive=tgz --yes "${flags[@]}" --meta "turnosmartMergeSha=$GITHUB_SHA" --token="$VERCEL_TOKEN")
+          # Container Runtime no admite --prebuilt: Vercel construye solo el FROM por digest.
+          deploy=(deploy --prebuilt --archive=tgz)
+          if [[ "${FRONTEND_RUNTIME:-native}" == container ]]; then
+            cd "${CONTAINER_STAGE:?Falta el contexto del contenedor verificado}"
+            deploy=(deploy --archive=tgz --meta turnosmartRuntime=container)
+          fi
+          url=$(npx --yes "vercel@$VERCEL_CLI_VERSION" "${deploy[@]}" --yes "${flags[@]}" --meta "turnosmartMergeSha=$GITHUB_SHA" --token="$VERCEL_TOKEN")
           [[ "$url" =~ ^https://[a-zA-Z0-9-]+\.vercel\.app/?$ ]]
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
@@ -191,6 +254,7 @@ jobs:
         env:
           DEPLOYMENT_URL: ${{ steps.upload.outputs.url }}
           VERCEL_AUTOMATION_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS }}
+          PUBLISHED_STATIC_DIR: ${{ steps.runtime.outputs.value == 'container' && format('{0}/container-static', runner.temp) || '' }}
         run: node apps/frontend/scripts/deploy-config.mjs published
 
       - name: Verify Production backend before promotion

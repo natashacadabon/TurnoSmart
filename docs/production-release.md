@@ -188,6 +188,14 @@ ni copiar los secretos Dev. No integra migraciones al arranque de Render.
 
 ## 4. Publicar primero Render, después Vercel
 
+La imagen Docker del backend se prepara con `infra/render/Dockerfile`; ver la
+[configuración y rollback](../infra/render/README.md#production-con-docker-configuración-preparada-no-aplicada-remotamente).
+No está aplicada remotamente por este cambio. El primer cambio de runtime inicia
+un deploy: hacerlo sólo después de los pasos anteriores, con Auto-Deploy Off y
+`main` todavía en el SHA candidato aprobado. Conservar el deploy nativo anterior.
+La CI debe incluir el build/smoke Docker aprobado antes de esta transición; el
+workflow de migraciones permanece separado y no se ejecuta desde la imagen.
+
 Con backup, migraciones y CI aprobados, en el servicio existente
 [Render Production](https://dashboard.render.com/web/srv-dc45dsuc6qcc73ci89lg/settings):
 **Manual Deploy → Deploy a specific commit → `$CandidateSha` completo**. Mantener

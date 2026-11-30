@@ -32,6 +32,9 @@ const nodeJavaScriptFiles = [
   'packages/shared/**/*.{js,mjs,cjs}',
   'infra/azure/**/*.mjs',
   'infra/render/**/*.mjs',
+  'infra/frontend/**/*.mjs',
+  'infra/security/**/*.mjs',
+  'infra/vercel/container/**/*.mjs',
 ];
 const nodeTypeScriptFiles = [
   'apps/backend/**/*.{ts,tsx,mts,cts}',
