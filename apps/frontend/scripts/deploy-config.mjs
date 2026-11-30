@@ -467,7 +467,15 @@ export function verifyStandaloneOutput(root) {
   }
 }
 
-export async function verifyPublished(root, deploymentUrl, request = fetch, bypass) {
+// staticRoot: `.vercel/output/static` del prebuilt nativo, o el `.next/static` extraido de la
+// imagen del Container Runtime y ubicado en `<staticRoot>/_next/static`.
+export async function verifyPublished(
+  root,
+  deploymentUrl,
+  request = fetch,
+  bypass,
+  staticRoot = join(root, '.vercel/output/static'),
+) {
   const origin = new URL(deploymentUrl);
   assert(
     origin.protocol === 'https:' &&
@@ -498,10 +506,10 @@ export async function verifyPublished(root, deploymentUrl, request = fetch, bypa
       path.startsWith('/_next/static/') && !path.split('/').includes('..'),
       'Script inesperado',
     );
-    readFileSync(join(root, '.vercel/output/static', path.slice(1)));
+    readFileSync(join(staticRoot, path.slice(1)));
   }
   // Incluir chunks lazy (p. ej. cliente HTTP), aunque /login no los importe.
-  const output = join(root, '.vercel/output/static/_next/static');
+  const output = join(staticRoot, '_next/static');
   const files = javascriptFiles(output);
   assert(files.length > 0, 'Artefacto sin JavaScript');
   for (let index = 0; index < files.length; index += 4) {
@@ -530,6 +538,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       process.env.DEPLOYMENT_URL,
       fetch,
       process.env.VERCEL_AUTOMATION_BYPASS,
+      process.env.PUBLISHED_STATIC_DIR || undefined,
     );
   else if (command === 'backend')
     await verifyProductionBackend(process.env, process.env.GITHUB_SHA);

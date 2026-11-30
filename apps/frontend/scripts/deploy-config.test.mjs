@@ -1114,6 +1114,16 @@ test('Artefacto y bundle publicado deben coincidir byte por byte', async (t) => 
     /distinto/,
   );
   await assert.rejects(verifyPublished(root, 'https://attacker.example.com', request), /invalida/);
+  // Container Runtime: compara contra el .next/static extraido de la imagen publicada.
+  write('container-static/_next/static/chunks/app.js', 'correct-bundle');
+  write('container-static/_next/static/chunks/lazy-api.js', 'correct-bundle');
+  const containerStatic = join(root, 'container-static');
+  await verifyPublished(root, 'https://demo.vercel.app', request, undefined, containerStatic);
+  write('container-static/_next/static/chunks/lazy-api.js', 'image-bundle');
+  await assert.rejects(
+    verifyPublished(root, 'https://demo.vercel.app', request, undefined, containerStatic),
+    /distinto/,
+  );
   write('.vercel/output/static/_next/static/chunks/app.js', 'stale');
   assert.throws(() => verifyOutput(root), /no coincide/);
 });

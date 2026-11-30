@@ -102,22 +102,41 @@ try {
   rmSync(cache, { recursive: true });
   const html = await health.text();
   assert(html.includes('Iniciá sesión'));
-  for (const path of [
-    '/register',
-    '/forgot-password',
-    '/reset-password',
+  // El manifiesto del build define el alcance de cada rama: toda página estática compilada
+  // debe responder 200, incluidas las que agreguen ramas futuras.
+  const built = new Set(
+    Object.values(
+      JSON.parse(readFileSync(join(app, '.next/app-path-routes-manifest.json'), 'utf8')),
+    ).filter((path) => !path.includes('[') && !path.split('/').some((s) => s.startsWith('_'))),
+  );
+  // Núcleo común a todas las ramas: su ausencia es una regresión, no un cambio de alcance.
+  const core = [
+    '/',
+    '/login',
     '/onboarding',
-    '/auth/callback',
     '/admin',
     '/customers',
     '/services',
     '/settings',
+    '/notifications',
     '/turno/gestionar',
     '/favicon.ico',
-  ]) {
+  ];
+  // Módulo de identidad (dev desde #57): se exige completo o ausente, nunca parcial.
+  const identity = ['/register', '/forgot-password', '/reset-password', '/auth/callback'];
+  for (const path of core) assert(built.has(path), `Ruta esencial ausente del build: ${path}`);
+  const identityBuilt = identity.filter((path) => built.has(path));
+  assert(
+    identityBuilt.length === 0 || identityBuilt.length === identity.length,
+    `Módulo de identidad incompleto: ${identityBuilt.join(', ')}`,
+  );
+  for (const path of built) {
     const response = await fetch(`http://127.0.0.1:${port}${path}`);
-    assert.equal(response.status, 200, `Ruta esencial: ${path}`);
+    assert.equal(response.status, 200, `Ruta compilada: ${path}`);
   }
+  // Fuera del alcance de la rama, el módulo no debe quedar servido por otra vía.
+  for (const path of identity.filter((path) => !built.has(path)))
+    assert.equal((await fetch(`http://127.0.0.1:${port}${path}`)).status, 404, path);
   const assets = [...html.matchAll(/(?:src|href)="([^\"]*\/_next\/static\/[^\"]+)"/g)].map(
     (match) => match[1],
   );

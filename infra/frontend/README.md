@@ -95,7 +95,11 @@ Docker, credenciales ni código del host) y ejecuta como el usuario del runner. 
 vulnerabilidades o secretos HIGH/CRITICAL, también sin corrección disponible; no usa
 `ignore-unfixed` ni `continue-on-error`. Un error de descarga/escaneo también falla el job.
 El reporte JSON se conserva tres días como artefacto `frontend-trivy`; la DB se descarga
-del proveedor y no se cachea como artefacto de GitHub. No se cambian workflows Vercel.
+del proveedor y no se cachea como artefacto de GitHub.
+
+`build-image.sh` (build + smoke) e `infra/security/trivy-scan.sh` (Trivy + gate) reutilizan
+exactamente estos comandos. Los workflows de Vercel los usan solo con
+`VERCEL_FRONTEND_RUNTIME=container`; ver [../vercel/container/README.md](../vercel/container/README.md).
 
 El escáner dispone de un tmpfs de 2 GiB para descargar/descomprimir su base de vulnerabilidades;
 no comparte el tmpfs de 64 MiB del frontend. La caché de Trivy reside en disco temporal del runner.

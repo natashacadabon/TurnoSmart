@@ -313,6 +313,14 @@ seleccion en runtime no altera el build. Para probar Azure, construir con
 que una falla no dispara fallback. Cambiar el flag en Vercel requiere reconstruir. No reemplaza el E2E real con Supabase/cuenta
 provisionada (`test:e2e`), que queda para la ventana con configuracion real.
 
+## Alternativa: Vercel Container Runtime (beta)
+
+Los mismos workflows pueden publicar la imagen de `infra/frontend/Dockerfile` en lugar del
+prebuilt nativo cuando la variable de repositorio `VERCEL_FRONTEND_RUNTIME=container`. Vacía o
+`native` mantiene exactamente el flujo descrito en este documento, que sigue siendo el
+predeterminado y la ruta de rollback. Configuracion, bloqueos actuales, costos y validacion:
+[container/README.md](container/README.md).
+
 ## Eliminacion y costo
 
 Al cerrar, eliminar el proyecto de demo desde Vercel Settings → General → Delete

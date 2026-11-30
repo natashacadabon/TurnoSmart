@@ -94,13 +94,20 @@ test('sin parche exige revisión exacta y vigente; cambios de contexto bloquean'
       r.Metadata.ImageConfig.config.User = 'root';
     },
     (r) => {
-      r.Results[0].Class = 'lang-pkgs';
+      // Conserva el análisis del sistema (sin hallazgos) y mueve el CVE a otra clase:
+      // la excepción Debian no debe aplicarse fuera de os-pkgs.
+      r.Results.push({ ...r.Results[0], Class: 'lang-pkgs' });
+      r.Results[0] = { ...r.Results[0], Vulnerabilities: [] };
     },
   ]) {
     const r = report([vuln]);
     change(r);
     assert(!evaluate(r, reviewed, now).passed);
   }
+  // Sin ningún resultado os-pkgs el reporte está incompleto: falla cerrado antes de evaluar.
+  const withoutOs = report([vuln]);
+  withoutOs.Results[0].Class = 'lang-pkgs';
+  assert.throws(() => evaluate(withoutOs, reviewed, now), /Falta el análisis del sistema/);
   assert.throws(() => evaluate(report([vuln]), reviewed, new Date('2026-12-14T00:00:00Z')));
   const long = structuredClone(reviewed);
   long.exceptions[0].expiresOn = '2027-01-01';
