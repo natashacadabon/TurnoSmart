@@ -3,6 +3,7 @@
 // que Vercel recibe: un Dockerfile.vercel que referencia por digest la imagen ya
 // verificada (smoke + Trivy) y el vercel.json del preset Container.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -28,6 +29,54 @@ export function assertRepository(repository) {
     'VERCEL_VCR_IMAGE debe ser vcr.vercel.com/<equipo>/<proyecto>/<repositorio>, sin tag ni digest',
   );
   return repository;
+}
+
+// Mismo endpoint y usuario que `vercel@65.9.0 vcr login docker`.
+// Evita su resolución global de --scope vía /user, incompatible con tokens de proyecto.
+export async function loginRegistry(env, request = fetch, run = spawnSync) {
+  assert(env.VERCEL_TOKEN, 'Falta VERCEL_TOKEN');
+  assert(/^team_[a-z0-9]+$/i.test(env.VERCEL_ORG_ID ?? ''), 'VERCEL_ORG_ID inválido');
+  assert(/^prj_[a-z0-9]+$/i.test(env.VERCEL_PROJECT_ID ?? ''), 'VERCEL_PROJECT_ID inválido');
+  const url = new URL(`https://api.vercel.com/projects/${env.VERCEL_PROJECT_ID}/token`);
+  url.searchParams.set('teamId', env.VERCEL_ORG_ID);
+  let response;
+  try {
+    response = await request(url, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+      headers: { Authorization: `Bearer ${env.VERCEL_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'vercel-cli' }),
+    });
+  } catch {
+    throw new Error('VCR: fallo de red/timeout al solicitar el token del proyecto');
+  }
+  assert(
+    response.ok,
+    `VCR: token de proyecto rechazado (HTTP ${response.status}); revisar acceso al proyecto`,
+  );
+  let token;
+  try {
+    ({ token } = await response.json());
+  } catch {
+    throw new Error('VCR: respuesta de token inválida');
+  }
+  assert(
+    typeof token === 'string' && token.length > 0 && !/\s/.test(token),
+    'VCR: respuesta sin token válido',
+  );
+  let result;
+  try {
+    result = run('docker', ['login', 'vcr.vercel.com', '--username', 'oidc', '--password-stdin'], {
+      input: `${token}\n`,
+      encoding: 'utf8',
+      timeout: 30_000,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  } catch {
+    throw new Error('VCR: no se pudo ejecutar docker login');
+  }
+  assert(!result.error && result.status === 0, 'VCR: docker login falló; no se publicó la imagen');
 }
 
 /** Elige el digest publicado en el repositorio esperado a partir de RepoDigests de Docker. */
@@ -84,6 +133,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     if (command === 'runtime') {
       console.log(`value=${resolveRuntime(process.env.VERCEL_FRONTEND_RUNTIME)}`);
+    } else if (command === 'login') {
+      await loginRegistry(process.env);
     } else if (command === 'repository') {
       console.log(assertRepository(process.env.VERCEL_VCR_IMAGE));
     } else if (command === 'digest-ref') {
@@ -92,7 +143,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       assert(args[0] && args[1], 'Uso: container.mjs stage <imagen@sha256:...> <directorio>');
       console.log(stageContainerDeployment(root, args[1], args[0], process.env.VERCEL_VCR_IMAGE));
     } else {
-      throw new Error('Comando desconocido: runtime | repository | digest-ref | stage');
+      throw new Error('Comando desconocido: runtime | login | repository | digest-ref | stage');
     }
   } catch (error) {
     console.error(error.message);

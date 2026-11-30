@@ -10,6 +10,7 @@ import {
   assertImageReference,
   assertRepository,
   imageReference,
+  loginRegistry,
   resolveRuntime,
   stageContainerDeployment,
 } from './container.mjs';
@@ -28,6 +29,126 @@ function temp(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
+
+test('VCR autentica sólo el proyecto/equipo y entrega el token temporal por stdin', async () => {
+  const env = {
+    VERCEL_TOKEN: 'restricted-secret',
+    VERCEL_ORG_ID: 'team_fixture',
+    VERCEL_PROJECT_ID: 'prj_fixture',
+  };
+  let requests = 0;
+  let logins = 0;
+  await loginRegistry(
+    env,
+    async (url, options) => {
+      requests++;
+      assert.equal(
+        url.href,
+        'https://api.vercel.com/projects/prj_fixture/token?teamId=team_fixture',
+      );
+      assert.equal(options.method, 'POST');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.headers.Authorization, 'Bearer restricted-secret');
+      assert.deepEqual(JSON.parse(options.body), { source: 'vercel-cli' });
+      assert(options.signal instanceof AbortSignal);
+      return { ok: true, json: async () => ({ token: 'temporary-secret' }) };
+    },
+    (command, args, options) => {
+      logins++;
+      assert.equal(command, 'docker');
+      assert.deepEqual(args, ['login', 'vcr.vercel.com', '--username', 'oidc', '--password-stdin']);
+      assert.equal(options.input, 'temporary-secret\n');
+      assert(!JSON.stringify(args).includes('secret'));
+      assert.equal(options.timeout, 30_000);
+      return { status: 0 };
+    },
+  );
+  assert.equal(requests, 1);
+  assert.equal(logins, 1);
+  const push = readFileSync(join(repo, 'infra/vercel/container/push-image.sh'), 'utf8');
+  assert(push.includes('container.mjs" login'));
+  assert(!push.includes('npx --yes'));
+  assert(push.indexOf('container.mjs" login') < push.indexOf('docker push'));
+  assert(push.includes("trap 'docker logout vcr.vercel.com"));
+});
+
+test('VCR falla cerrado y sanitiza errores de API, respuesta y Docker', async () => {
+  const env = {
+    VERCEL_TOKEN: 'restricted-secret',
+    VERCEL_ORG_ID: 'team_fixture',
+    VERCEL_PROJECT_ID: 'prj_fixture',
+  };
+  const validResponse = async () => ({
+    ok: true,
+    json: async () => ({ token: 'temporary-secret' }),
+  });
+  const cases = [
+    [
+      async () => {
+        throw new Error('restricted-secret');
+      },
+      () => assert.fail(),
+      /red\/timeout/,
+    ],
+    [
+      async () => ({
+        ok: false,
+        status: 403,
+        json: async () => {
+          throw new Error('restricted-secret');
+        },
+      }),
+      () => assert.fail(),
+      /HTTP 403/,
+    ],
+    [async () => ({ ok: false, status: 404 }), () => assert.fail(), /HTTP 404/],
+    [
+      async () => ({
+        ok: true,
+        json: async () => {
+          throw new Error('restricted-secret');
+        },
+      }),
+      () => assert.fail(),
+      /respuesta de token/,
+    ],
+    [async () => ({ ok: true, json: async () => ({}) }), () => assert.fail(), /sin token/],
+    [
+      validResponse,
+      () => ({ status: 1, stderr: 'temporary-secret restricted-secret' }),
+      /docker login falló/,
+    ],
+    [
+      validResponse,
+      () => ({ status: null, error: new Error('temporary-secret') }),
+      /docker login falló/,
+    ],
+    [
+      validResponse,
+      () => {
+        throw new Error('temporary-secret');
+      },
+      /ejecutar docker login/,
+    ],
+  ];
+  for (const [request, run, message] of cases) {
+    await assert.rejects(loginRegistry(env, request, run), (error) => {
+      assert.match(error.message, message);
+      assert(!/restricted-secret|temporary-secret/.test(error.message));
+      return true;
+    });
+  }
+  for (const key of ['VERCEL_TOKEN', 'VERCEL_ORG_ID', 'VERCEL_PROJECT_ID']) {
+    await assert.rejects(
+      loginRegistry(
+        { ...env, [key]: '' },
+        () => assert.fail(),
+        () => assert.fail(),
+      ),
+      new RegExp(key),
+    );
+  }
+});
 
 test('El runtime por defecto es el despliegue nativo y rechaza valores ambiguos', () => {
   assert.equal(resolveRuntime(undefined), 'native');
