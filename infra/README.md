@@ -51,6 +51,7 @@ o detener, sin borrar volumenes.
 ## Publicación
 
 - [Vercel](vercel/README.md) publica el frontend mediante GitHub Actions. Preview puede seguir a CI desde `dev` y PR internas elegibles. Production se inicia por dispatch.
+- [Frontend Docker](frontend/README.md): imagen standalone de producción y controles locales/CI, preparada como alternativa sin cambiar los despliegues Vercel vigentes.
 - [Render](render/README.md) mantiene dos backends independientes: Dev desde `dev` y Production desde `main`. Production se publica mediante la [ventana controlada](../docs/production-release.md), con el mismo SHA del frontend. Las [migraciones](../docs/database-migrations.md) se aplican por separado.
 - Supabase mantiene dos proyectos separados para PostgreSQL/Auth/Cron; nunca reutilizar las credenciales de Dev en Production.
 - [Azure](azure/README.md) es un archivo histórico de Bicep/ZIP y procedimientos anteriores. Se dejó de utilizar por costos; no ejecutar ese checkpoint como parte de la entrega vigente.

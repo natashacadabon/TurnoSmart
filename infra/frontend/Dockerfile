@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS base
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+FROM ${NODE_IMAGE} AS base
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -22,7 +23,7 @@ COPY apps/frontend/next.config.ts apps/frontend/tsconfig.json apps/frontend/
 RUN --mount=type=bind,source=apps/frontend,target=/frontend-input,readonly \
     mkdir -p apps/frontend/public \
     && if [ -d /frontend-input/public ]; then cp -R /frontend-input/public/. apps/frontend/public/; fi
-# Exclusivamente configuración pública: ARG queda visible en metadatos de build.
+# Exclusivamente configuraciÃ³n pÃºblica: ARG queda visible en metadatos de build.
 # Nunca pasar credenciales privadas, tokens Resend/Gemini ni claves service_role.
 ARG NEXT_PUBLIC_USE_AZURE=false
 ARG NEXT_PUBLIC_API_URL_RENDER
@@ -36,8 +37,8 @@ RUN npm run build --workspace=apps/frontend \
 
 FROM base AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
-# Parches Debian disponibles: no cambia dependencias npm ni la versión mayor de Node.
-# Retries=0 evita la condición vulnerable de APT durante su propia actualización.
+# Parches Debian disponibles: no cambia dependencias npm ni la versiÃ³n mayor de Node.
+# Retries=0 evita la condiciÃ³n vulnerable de APT durante su propia actualizaciÃ³n.
 RUN apt-get -o Acquire::Retries=0 update \
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=0 upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
@@ -48,7 +49,7 @@ COPY --from=build /app/apps/frontend/.next/standalone/ ./
 COPY --from=build /app/apps/frontend/.next/static/ ./apps/frontend/.next/static/
 COPY --from=build /app/apps/frontend/public/ ./apps/frontend/public/
 COPY infra/frontend/start.mjs ./start.mjs
-# Caché efímera escribible sin hacer escribibles los bundles ni .next/server.
+# CachÃ© efÃ­mera escribible sin hacer escribibles los bundles ni .next/server.
 RUN rm -rf apps/frontend/.next/cache \
     && ln -s /tmp/turnosmart-next-cache apps/frontend/.next/cache
 USER node
