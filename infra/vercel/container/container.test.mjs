@@ -38,6 +38,69 @@ test('El runtime por defecto es el despliegue nativo y rechaza valores ambiguos'
     assert.throws(() => resolveRuntime(value), /VERCEL_FRONTEND_RUNTIME/);
 });
 
+// Evalúa las expresiones reales del YAML: el subconjunto usado (acceso, && y ||)
+// comparte semántica con JavaScript para los inputs choice y strings de estos casos.
+function workflowRuntime(target, variables = {}) {
+  const { preview, manual } = workflows();
+  const job = target === 'automatic-preview' ? preview.jobs.select : manual.jobs.deploy;
+  const step = job.steps.find((s) => s.id === 'runtime');
+  const expression = step.env.VERCEL_FRONTEND_RUNTIME.replace(/^\$\{\{\s*|\s*\}\}$/g, '');
+  const selected = new Function('vars', 'inputs', `return (${expression});`)(variables, { target });
+  return resolveRuntime(selected);
+}
+
+test('Preview y Production eligen variables independientes; Azure usa Preview', () => {
+  for (const [preview, production] of [
+    ['container', 'native'],
+    ['native', 'container'],
+  ]) {
+    const vars = {
+      VERCEL_FRONTEND_RUNTIME_PREVIEW: preview,
+      VERCEL_FRONTEND_RUNTIME_PRODUCTION: production,
+      VERCEL_FRONTEND_RUNTIME: 'container',
+    };
+    assert.equal(workflowRuntime('automatic-preview', vars), preview);
+    assert.equal(workflowRuntime('azure', vars), preview);
+    assert.equal(workflowRuntime('render', vars), production);
+  }
+  const productionOnly = { VERCEL_FRONTEND_RUNTIME_PRODUCTION: 'container' };
+  assert.equal(workflowRuntime('automatic-preview', productionOnly), 'native');
+  assert.equal(workflowRuntime('azure', productionOnly), 'native');
+  assert.equal(workflowRuntime('render', productionOnly), 'container');
+  const previewOnly = { VERCEL_FRONTEND_RUNTIME_PREVIEW: 'container' };
+  assert.equal(workflowRuntime('render', previewOnly), 'native');
+  assert.equal(workflowRuntime('automatic-preview', previewOnly), 'container');
+});
+
+test('Cada runtime conserva fallback legacy/native y rechaza valores seleccionados inválidos', () => {
+  for (const target of ['automatic-preview', 'render', 'azure']) {
+    assert.equal(workflowRuntime(target), 'native');
+    assert.equal(workflowRuntime(target, { VERCEL_FRONTEND_RUNTIME: 'container' }), 'container');
+    assert.equal(workflowRuntime(target, { VERCEL_FRONTEND_RUNTIME: 'native' }), 'native');
+    const key =
+      target === 'render'
+        ? 'VERCEL_FRONTEND_RUNTIME_PRODUCTION'
+        : 'VERCEL_FRONTEND_RUNTIME_PREVIEW';
+    assert.equal(
+      workflowRuntime(target, { [key]: '', VERCEL_FRONTEND_RUNTIME: 'container' }),
+      'container',
+    );
+    assert.equal(
+      workflowRuntime(target, { [key]: 'native', VERCEL_FRONTEND_RUNTIME: 'container' }),
+      'native',
+    );
+    assert.equal(
+      workflowRuntime(target, { [key]: 'native', VERCEL_FRONTEND_RUNTIME: 'invalid' }),
+      'native',
+    );
+    for (const value of ['Container', 'docker', ' native', 'false'])
+      assert.throws(() =>
+        workflowRuntime(target, { [key]: value, VERCEL_FRONTEND_RUNTIME: 'native' }),
+      );
+    assert.throws(() => workflowRuntime(target, { VERCEL_FRONTEND_RUNTIME: 'invalid' }));
+  }
+});
+
 test('Solo se acepta el repositorio VCR del proyecto, sin tag ni digest', () => {
   assert.equal(assertRepository(repository), repository);
   for (const value of [
@@ -129,7 +192,10 @@ test('Preview en contenedor: build sin secretos, Trivy y push solo en deploy con
   const { preview } = workflows();
   const { select, build, deploy } = preview.jobs;
   const runtime = select.steps.find((step) => step.id === 'runtime');
-  assert.equal(runtime.env.VERCEL_FRONTEND_RUNTIME, '${{ vars.VERCEL_FRONTEND_RUNTIME }}');
+  assert.equal(
+    runtime.env.VERCEL_FRONTEND_RUNTIME,
+    "${{ vars.VERCEL_FRONTEND_RUNTIME_PREVIEW || vars.VERCEL_FRONTEND_RUNTIME || 'native' }}",
+  );
   assert.equal(select.outputs.runtime, '${{ steps.runtime.outputs.value }}');
   const image = build.steps.find((step) => step.id === 'image');
   assert.equal(image.if, "needs.select.outputs.runtime == 'container'");

@@ -109,7 +109,7 @@ jobs:
       - name: Resolve frontend runtime
         id: runtime
         env:
-          VERCEL_FRONTEND_RUNTIME: ${{ vars.VERCEL_FRONTEND_RUNTIME }}
+          VERCEL_FRONTEND_RUNTIME: ${{ vars[inputs.target == 'azure' && 'VERCEL_FRONTEND_RUNTIME_PREVIEW' || 'VERCEL_FRONTEND_RUNTIME_PRODUCTION'] || vars.VERCEL_FRONTEND_RUNTIME || 'native' }}
         run: node infra/vercel/container/container.mjs runtime >> "$GITHUB_OUTPUT"
 
       - name: Revalidate Production candidate after queue

@@ -331,8 +331,10 @@ provisionada (`test:e2e`), que queda para la ventana con configuracion real.
 ## Alternativa: Vercel Container Runtime (beta)
 
 Los mismos workflows pueden publicar la imagen de `infra/frontend/Dockerfile` en lugar del
-prebuilt nativo cuando la variable de repositorio `VERCEL_FRONTEND_RUNTIME=container`. Vacía o
-`native` mantiene exactamente el flujo descrito en este documento, que sigue siendo el
+prebuilt nativo con selectores de repositorio independientes: `VERCEL_FRONTEND_RUNTIME_PREVIEW`
+y `VERCEL_FRONTEND_RUNTIME_PRODUCTION`. Cada uno acepta `native`/`container`, hereda
+`VERCEL_FRONTEND_RUNTIME` si está vacío y usa `native` cuando tampoco existe el legacy.
+Un `native` explícito mantiene exactamente el flujo descrito en este documento, que sigue siendo el
 predeterminado y la ruta de rollback. Configuracion, bloqueos actuales, costos y validacion:
 [container/README.md](container/README.md).
 
