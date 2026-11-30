@@ -22,9 +22,9 @@ platform="$(docker image inspect "$IMAGE_ID" --format '{{.Os}}/{{.Architecture}}
 docker tag "$IMAGE_ID" "$repository:$IMAGE_TAG"
 
 trap 'docker logout vcr.vercel.com >/dev/null 2>&1 || true' EXIT
-# Token OIDC de registro de corta duración emitido por la CLI con el mismo VERCEL_TOKEN.
-npx --yes "vercel@$VERCEL_CLI_VERSION" vcr login docker --project "$VERCEL_PROJECT_ID" \
-  --scope "$VERCEL_ORG_ID" --token="$VERCEL_TOKEN" >/dev/null
+# Token temporal del mismo proyecto/equipo, sin la consulta /user de la CLI.
+# El token de registro se entrega a Docker exclusivamente por stdin.
+node "$root/infra/vercel/container/container.mjs" login
 docker push --quiet "$repository:$IMAGE_TAG" >/dev/null
 ref="$(node "$root/infra/vercel/container/container.mjs" digest-ref \
   "$(docker image inspect "$repository:$IMAGE_TAG" --format '{{json .RepoDigests}}')")"

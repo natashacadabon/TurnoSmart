@@ -66,7 +66,7 @@ Dev. Solo cambia el artefacto que se sube:
 4. **`deploy`** (scripts confiables, environment `vercel-preview`): el tar se trata como datos.
    `infra/security/trivy-scan.sh` (gate HIGH/CRITICAL existente) → revalidación de revisión →
    `infra/vercel/container/push-image.sh`: `docker load`, verificación del **image ID** y de
-   `linux/amd64`, `vercel vcr login` con el mismo `VERCEL_TOKEN`, push con tag = SHA, digest →
+   `linux/amd64`, login VCR con el mismo `VERCEL_TOKEN`, push con tag = SHA, digest →
    `container.mjs stage` genera `Dockerfile.vercel` (`FROM …@sha256:…`) → `vercel deploy`.
 5. Production (`frontend-deploy.yml`) ejecuta lo mismo en su único job y además conserva
    `published` (compara byte a byte el JavaScript servido con el `.next/static` extraído de la
@@ -154,8 +154,16 @@ npx --yes vercel@65.9.0 vcr inspect frontend --project <PROJECT_ID> --scope <TEA
 
 2. Copiar la ruta completa sin tag, con el formato `vcr.vercel.com/<team-slug>/<project-name>/frontend`.
    Se usará como `VERCEL_VCR_IMAGE`. Hobby admite hasta 10 repositorios por proyecto.
-3. Confirmar que el token de despliegue tiene alcance sobre ese equipo: `vcr login` emite con él
+3. Confirmar que el token de despliegue tiene alcance sobre ese equipo: el login VCR emite con él
    un token de registro de 12 h y el workflow cierra la sesión al terminar.
+
+El pipeline usa `container.mjs login`: solicita `POST /projects/<PROJECT_ID>/token?teamId=<TEAM_ID>`
+con `{ "source": "vercel-cli" }`, el mismo endpoint de `vercel@65.9.0 vcr login docker`, y
+entrega el token temporal a `docker login` como usuario `oidc` por `--password-stdin`.
+Evita la consulta global `/user` que la CLI hace al resolver `--scope` y que puede devolver
+`User not found (404)` con tokens restringidos válidos para el proyecto. No requiere nuevos
+secretos ni ampliar permisos. Un rechazo del endpoint del proyecto sigue bloqueando el push;
+no se imprime su respuesta ni los tokens. La aceptación real en VCR debe verificarse en Actions.
 
 ### Variables de entorno (Preview y Production)
 
@@ -194,7 +202,7 @@ Configurar cada scope por separado en **Settings → Environment Variables**:
 | `VERCEL_FRONTEND_RUNTIME_PRODUCTION`                                                                | Variable de repositorio       | `native` o `container`; controla Production                              |
 | `VERCEL_FRONTEND_RUNTIME`                                                                           | Variable de repositorio       | Fallback legacy cuando el selector específico está vacío                 |
 | `VERCEL_VCR_IMAGE`                                                                                  | Variable de repositorio       | `vcr.vercel.com/<team-slug>/<project-name>/frontend` (sin tag ni digest) |
-| `VERCEL_TOKEN`                                                                                      | Secret de cada environment    | Sin cambios; también autentica `vcr login`                               |
+| `VERCEL_TOKEN`                                                                                      | Secret de cada environment    | Sin cambios; también autentica el login VCR                              |
 | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `EXPECTED_*`, `VERCEL_CD_ENABLED`, `VERCEL_PRODUCTION_BRANCH` | Variables                     | Sin cambios                                                              |
 | `VERCEL_AUTOMATION_BYPASS`                                                                          | Secret de `vercel-production` | Sin cambios (opcional)                                                   |
 
