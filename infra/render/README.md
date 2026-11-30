@@ -19,7 +19,10 @@ docker image inspect turnosmart-backend:production-check --format '{{.Size}} {{.
 ```
 
 CI conserva todos los quality gates actuales y agrega sólo build/smoke de esta imagen dentro
-de `Quality Checks`. El Dockerfile no repite lint, typecheck ni tests. El smoke verifica usuario,
+de `Quality Checks`. Ambas imágenes pasan además por Trivy y el [gate compartido](../security/README.md):
+HIGH/CRITICAL corregibles y secretos de cualquier severidad bloquean; HIGH sin parche advierte;
+UNKNOWN/LOW/MEDIUM informan; CRITICAL sin parche requiere excepción específica vigente.
+El Dockerfile no repite lint, typecheck ni tests. El smoke verifica usuario,
 dependencias ausentes, motor Prisma, shared, PORT, SHA, health, ready fallido sin BD, auth, CORS
 y salida limpia con SIGTERM. No monta secretos ni usa bases remotas.
 

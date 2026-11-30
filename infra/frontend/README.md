@@ -91,10 +91,12 @@ protegidas no sustituyen pruebas de autorización: las guardas y APIs existentes
 
 CI conserva `Quality Checks` y agrega build/smoke y escaneo Trivy de esta imagen sin publicar
 artefactos Docker. Trivy 0.76.2 se fija por digest, recibe sólo un tar de la imagen (sin socket
-Docker, credenciales ni código del host) y ejecuta como el usuario del runner. Falla por
-vulnerabilidades o secretos HIGH/CRITICAL, también sin corrección disponible; no usa
-`ignore-unfixed` ni `continue-on-error`. Un error de descarga/escaneo también falla el job.
-El reporte JSON se conserva tres días como artefacto `frontend-trivy`; la DB se descarga
+Docker, credenciales ni código del host). HIGH/CRITICAL corregibles, secretos de cualquier
+severidad y errores de escaneo/reporte bloquean. HIGH sin parche es advertencia;
+UNKNOWN/LOW/MEDIUM son informativos. CRITICAL sin parche requiere una excepción específica,
+vigente y verificada. Ver la [política de seguridad](../security/README.md).
+No se usa `ignore-unfixed`, filtros de severidad ni `continue-on-error`.
+Todos los hallazgos quedan en reportes sanitizados durante tres días como artefacto `docker-security`; la DB se descarga
 del proveedor y no se cachea como artefacto de GitHub.
 
 `build-image.sh` (build + smoke) e `infra/security/trivy-scan.sh` (Trivy + gate) reutilizan
@@ -104,16 +106,16 @@ exactamente estos comandos. Los workflows de Vercel los usan solo con
 El escáner dispone de un tmpfs de 2 GiB para descargar/descomprimir su base de vulnerabilidades;
 no comparte el tmpfs de 64 MiB del frontend. La caché de Trivy reside en disco temporal del runner.
 
-Para repetir localmente el escaneo, exportar con `docker save` y usar el mismo comando/digest
-del paso `Scan frontend Docker image with Trivy` en `.github/workflows/ci.yml`, montando sólo
-el tar readonly, una caché y un directorio para reportes. No montar `/var/run/docker.sock`.
+Para repetir localmente el escaneo, exportar con `docker save` y ejecutar el helper
+`infra/security/trivy-scan.sh`, como en la guía de seguridad. Trivy no recibe el socket Docker.
+El helper inspecciona archivos mediante un contenedor creado sin arrancar para verificar MiniZip.
 
 Rollback futuro: conservar imagen y configuración pública del despliegue anterior compatible,
 restaurar ese artefacto y verificar login/assets y backend antes de cambiar tráfico. No se
 revierte esquema de datos ni se ejecutan migraciones desde esta imagen. El despliegue y el
 rollback remotos quedan fuera de esta validación local.
 
-## Evidencia local — 2026-11-30
+## Evidencia local histórica — 2026-11-30, política anterior
 
 Validado en Docker Desktop Linux/amd64 con Node 22.23.4 y Next 16.4.5.
 Imagen `turnosmart-frontend:production-check`, ID
@@ -158,7 +160,7 @@ Es evidencia para revisar esa detección; no se agregó una excepción automáti
 el inventario del sistema para ocultarla. Los otros avisos requieren su propia evaluación;
 el hardening reduce exposición, pero no equivale a corregir los paquetes.
 
-**Estado de seguridad: bloqueado por el gate HIGH/CRITICAL.** No se declara una imagen libre
+**Estado histórico: bloqueado por el gate HIGH/CRITICAL anterior.** No se declara una imagen libre
 de vulnerabilidades ni un CI aprobado. Resolver los avisos pendientes o documentar una
 evaluación explícita de aplicabilidad antes de integrar/publicar. No se cambió Bookworm por
 otra distribución ni se utilizó `ignore-unfixed` para conseguir verde.

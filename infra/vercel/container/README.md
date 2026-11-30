@@ -78,11 +78,12 @@ deduplicación por alias vigente, `permissions` mínimos (sin `id-token`), check
 
 Verificados localmente el 2026-11-30 con Docker Desktop Linux/amd64.
 
-1. **Gate Trivy (abierto)**: la imagen queda bloqueada con 33 detecciones HIGH/CRITICAL sin
-   revisión (9 CVE de Debian 12.15 sin versión corregida) y 15 UNKNOWN; 0 secretos. Los HIGH/CRITICAL
-   sin parche admiten una excepción revisada de hasta 30 días en `infra/security/exceptions.json`.
-   Los UNKNOWN siempre bloquean con la política vigente, así que requieren otra imagen base o una
-   decisión explícita sobre la política.
+1. **Validación de seguridad vigente**: el reporte histórico tenía 33 detecciones HIGH/CRITICAL
+   y 15 UNKNOWN; 0 secretos. La [política acordada](../../security/README.md) informa UNKNOWN/LOW/MEDIUM,
+   advierte HIGH sin parche y bloquea HIGH/CRITICAL corregibles y secretos de cualquier severidad.
+   Un CRITICAL sin parche sólo se admite con una excepción específica vigente y verificable.
+   CVE-2023-45853 tiene revisión temporal para zlib de Bookworm si MiniZip está ausente.
+   Se conserva Bookworm por digest; el gate se debe ejecutar sobre cada imagen antes de publicar.
 
 Resueltos el 2026-11-30:
 
