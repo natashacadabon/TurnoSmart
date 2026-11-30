@@ -4,6 +4,7 @@ import {
   seedId,
   seedRiskScore,
   validateSeedData,
+  SEED_ADMIN_EMAIL,
   type SeedData,
 } from './seed-data.js';
 import { SeedError, seedFailure, type SeedStage } from './seed-diagnostics.js';
@@ -11,7 +12,12 @@ import { SeedError, seedFailure, type SeedStage } from './seed-diagnostics.js';
 export type SeedProfile = SeedData['accounts'][number] & { id: string };
 
 /** Solo escribe registros reservados de este seed. Auth se crea fuera de esta transaccion. */
-export async function seedDomain(prisma: PrismaClient, data: SeedData, profiles: SeedProfile[]) {
+export async function seedDomain(
+  prisma: PrismaClient,
+  data: SeedData,
+  profiles: SeedProfile[],
+  options: { legacyLocalAdminId?: string } = {},
+) {
   let stage: SeedStage = 'fixtures';
   try {
     validateSeedData(data);
@@ -33,6 +39,28 @@ export async function seedDomain(prisma: PrismaClient, data: SeedData, profiles:
               existing.role !== profile.role ||
               existing.email !== profile.email)
           ) {
+            const demo = data.businesses[0]!;
+            const legacyLocalAdmin =
+              options.legacyLocalAdminId === profile.id &&
+              profile.email === SEED_ADMIN_EMAIL &&
+              profile.role === 'ADMIN' &&
+              profile.businessId === null &&
+              existing.email === SEED_ADMIN_EMAIL &&
+              existing.role === 'OWNER' &&
+              existing.businessId === demo.id &&
+              existing.fullName === 'Owner Demo 1';
+            if (legacyLocalAdmin) {
+              const business = await tx.business.findUnique({ where: { id: demo.id } });
+              if (business?.name === demo.name && business.timezone === demo.timezone) {
+                // Mantiene UUID, email, estado activo, datos y contraseña de Auth.
+                await tx.profile.upsert({
+                  where: { id: profile.id },
+                  create: profile,
+                  update: { businessId: null, role: 'ADMIN', fullName: profile.fullName },
+                });
+                continue;
+              }
+            }
             throw new SeedError(
               'Un usuario existente tiene otro perfil/negocio/rol; seed cancelado.',
             );
