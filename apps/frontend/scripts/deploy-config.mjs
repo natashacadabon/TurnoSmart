@@ -472,8 +472,17 @@ export async function verifyProductionBackend(env, sha, request = fetch) {
   }
   const health = await get('/health', 90000);
   assert(
-    health?.status === 'ok' && health?.service === 'turnosmart-backend' && health?.version === sha,
-    'El backend Production no coincide con el SHA candidato',
+    health?.status === 'ok' && health?.service === 'turnosmart-backend',
+    'El backend Production no coincide con el SHA candidato: identidad de /health inválida',
+  );
+  const backendSha = /^[a-f0-9]{40}$/.test(health?.version ?? '')
+    ? health.version
+    : 'ausente o inválido';
+  assert(
+    health.version === sha,
+    `El backend Production no coincide con el SHA candidato: candidato=${sha}; backend=${backendSha}. ` +
+      'Publicar primero ese commit en Render Production y verificar /health y /ready; ' +
+      'no modificar RELEASE_SHA para simular una versión.',
   );
   const ready = await get('/ready', 15000);
   assert.equal(ready?.status, 'ready', 'Backend Production no preparado');
