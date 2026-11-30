@@ -31,20 +31,20 @@ import {
 const env = loadEnv();
 assertSupabaseTarget(process.env);
 const prisma = new PrismaClient();
+const emailProvider =
+  env.EMAIL_PROVIDER === 'resend'
+    ? new ResendEmailProvider(env.RESEND_API_KEY!)
+    : env.EMAIL_PROVIDER === 'console'
+      ? new ConsoleEmailProvider()
+      : null;
 const emailDispatcher =
   env.EMAIL_PROVIDER === 'disabled'
     ? null
-    : new AppointmentEmailDispatcher(
-        prisma,
-        env.EMAIL_PROVIDER === 'resend'
-          ? new ResendEmailProvider(env.RESEND_API_KEY!)
-          : new ConsoleEmailProvider(),
-        {
-          from: env.EMAIL_FROM!,
-          actionsUrl: env.APPOINTMENT_ACTIONS_URL!,
-          actionSecret: env.APPOINTMENT_ACTION_SECRET!,
-        },
-      );
+    : new AppointmentEmailDispatcher(prisma, emailProvider!, {
+        from: env.EMAIL_FROM!,
+        actionsUrl: env.APPOINTMENT_ACTIONS_URL!,
+        actionSecret: env.APPOINTMENT_ACTION_SECRET!,
+      });
 
 const explainer = env.GEMINI_API_KEY
   ? new RiskExplainer(new GeminiLlmClient(env.GEMINI_API_KEY, env.GEMINI_MODEL), {
@@ -76,7 +76,16 @@ const app = createApp({
       : undefined,
   verifier: new SupabaseTokenVerifier(env.SUPABASE_URL, env.SUPABASE_ANON_KEY),
   identity: new PrismaIdentityRepository(prisma),
-  admin: new PrismaAdminRepository(prisma),
+  admin: new PrismaAdminRepository(
+    prisma,
+    emailProvider && env.EMAIL_FROM && env.APPOINTMENT_ACTIONS_URL
+      ? {
+          provider: emailProvider,
+          from: env.EMAIL_FROM,
+          frontendUrl: env.APPOINTMENT_ACTIONS_URL,
+        }
+      : undefined,
+  ),
   customers: new PrismaCustomerRepository(prisma),
   services: new PrismaServiceRepository(prisma),
   availability: new PrismaAvailabilityRepository(prisma),
