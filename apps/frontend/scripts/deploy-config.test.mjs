@@ -492,6 +492,7 @@ test('Production manual exige main y Render Dev conserva su configuración', () 
   );
   const script = deploy.steps.map((step) => step.run ?? '').join('\n');
   const commands = [
+    'deploy-config.mjs backend',
     'deploy-config.mjs vercel-access',
     'pull --yes',
     'deploy-config.mjs prepare',
@@ -505,9 +506,92 @@ test('Production manual exige main y Render Dev conserva su configuración', () 
   ];
   let previous = -1;
   for (const command of commands) {
-    const index = script.indexOf(command);
+    const index = script.indexOf(command, previous + 1);
     assert(index > previous, `Falta orden seguro: ${command}`);
     previous = index;
+  }
+});
+
+test('Production revalida SHA y último CI después de la cola y antes de promover', async () => {
+  const workflow = yaml.load(
+    readFileSync(join(repo, '.github/workflows/frontend-deploy.yml'), 'utf8'),
+  );
+  const job = workflow.jobs.deploy;
+  assert.deepEqual(job.permissions, { contents: 'read', actions: 'read' });
+  assert.equal(
+    job.concurrency.group,
+    "vercel-${{ inputs.target == 'azure' && 'checkpoint' || 'production' }}",
+  );
+  assert.equal(job.concurrency['cancel-in-progress'], false);
+  assert.equal(job.concurrency.queue, 'max');
+  const steps = job.steps;
+  const index = (name) => steps.findIndex((step) => step.name === name);
+  assert(
+    index('Revalidate Production candidate after queue') <
+      index('Verify Production backend before build'),
+  );
+  assert(index('Verify Production backend before build') < index('Build and verify prebuilt'));
+  assert(index('Verify Production backend before promotion') > index('Verify published bundle'));
+  assert(
+    index('Check current Production branch before promotion') >
+      index('Verify Production backend before promotion'),
+  );
+  assert(index('Check current Production branch before promotion') < index('Promote Production'));
+  for (const name of [
+    'Revalidate Production candidate after queue',
+    'Check current Production branch before promotion',
+  ]) {
+    const step = steps[index(name)];
+    assert.equal(step.if, "env.DEPLOY_TARGET == 'production'");
+    const run = new (Object.getPrototypeOf(async function () {}).constructor)(
+      'github',
+      'context',
+      'assertCurrentRevision',
+      'assertSuccessfulCi',
+      step.with.script.replace(
+        /^.*const \{ assertCurrentRevision, assertSuccessfulCi \} = await import.*\n/m,
+        '',
+      ),
+    );
+    const sha = 'a'.repeat(40);
+    const context = { sha, ref: 'refs/heads/main', repo: { owner: 'fixture', repo: 'fixture' } };
+    for (const state of ['success', 'running', 'failure', 'stale', 'missing']) {
+      const github = {
+        rest: {
+          git: {
+            getRef: async () => ({
+              data: { object: { sha: state === 'stale' ? 'b'.repeat(40) : sha } },
+            }),
+          },
+          actions: {
+            listWorkflowRuns: async (args) => {
+              assert.equal(args.head_sha, sha);
+              assert.equal(args.event, 'push');
+              assert.equal(args.workflow_id, 'ci.yml');
+              return {
+                data: {
+                  workflow_runs:
+                    state === 'missing'
+                      ? []
+                      : [
+                          {
+                            head_sha: sha,
+                            event: 'push',
+                            run_number: 1,
+                            status: state === 'running' ? 'in_progress' : 'completed',
+                            conclusion: state === 'failure' ? 'failure' : 'success',
+                          },
+                        ],
+                },
+              };
+            },
+          },
+        },
+      };
+      const check = () => run(github, context, assertCurrentRevision, assertSuccessfulCi);
+      if (state === 'success') await check();
+      else await assert.rejects(check);
+    }
   }
 });
 
@@ -1247,6 +1331,24 @@ test('Production sólo promueve con backend operativo, sin redirecciones y del S
     );
   };
   await verifyProductionBackend(config, sha, success);
+  for (const version of ['b'.repeat(40), 'fixture-secret']) {
+    await assert.rejects(
+      verifyProductionBackend(config, sha, async () =>
+        Response.json({ status: 'ok', service: 'turnosmart-backend', version }),
+      ),
+      (error) => {
+        assert(error.message.includes(`candidato=${sha}`));
+        assert(
+          error.message.includes(
+            `backend=${version === 'fixture-secret' ? 'ausente o inválido' : version}`,
+          ),
+        );
+        assert(!String(error).includes('fixture-secret'));
+        assert(!Object.hasOwn(error, 'actual') || error.actual === false);
+        return true;
+      },
+    );
+  }
   for (const response of [
     { status: 'ok', service: 'turnosmart-backend', version: 'b'.repeat(40) },
     { status: 'ok', service: 'other', version: sha },
