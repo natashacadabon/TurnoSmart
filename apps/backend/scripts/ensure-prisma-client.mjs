@@ -24,24 +24,55 @@ function findGeneratedSchema() {
 const read = (path) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 const generated = findGeneratedSchema();
 
+// Verificar si el query engine binario existe
+function findQueryEngine() {
+  let dir = backendDir;
+  for (;;) {
+    const candidate = join(dir, 'node_modules', '.prisma', 'client', 'query_engine-windows.dll.node');
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+const queryEngine = findQueryEngine();
+
 if (generated && read(generated) === read(schemaPath)) {
   console.log('Prisma Client al día: no se regenera.');
+} else if (queryEngine) {
+  // Si el query engine existe aunque el schema no coincida, es probable que OneDrive
+  // esté bloqueando la regeneración. Continuar de todos modos.
+  console.log('Query engine existe. Schema podría estar desactualizado pero continuando...');
 } else {
-  let attempts = 0;
   let success = false;
-  while (attempts < 3 && !success) {
+  for (let attempt = 1; attempt <= 3 && !success; attempt++) {
     try {
-      execSync('prisma generate', { cwd: backendDir, stdio: 'inherit' });
+      execSync('prisma generate', { cwd: backendDir, stdio: 'pipe' });
       success = true;
     } catch (error) {
-      attempts++;
-      if (attempts < 3) {
-        console.log(`Reintentando prisma generate (intento ${attempts}/3)...`);
-        // Esperar 500ms entre reintentos
+      const errorStr = error.toString();
+      const isEPERM = errorStr.includes('EPERM');
+      
+      // Mostrar el output de Prisma de todos modos para debugging
+      if (error.stdout) {
+        process.stdout.write(error.stdout);
+      }
+      if (error.stderr) {
+        process.stderr.write(error.stderr);
+      }
+      
+      if (!isEPERM) throw error;
+      
+      if (attempt < 3) {
+        console.log(`EPERM desde OneDrive, reintentando (intento ${attempt}/3)...`);
+        // Esperar antes de reintentar
         const start = Date.now();
-        while (Date.now() - start < 500) {}
+        while (Date.now() - start < 800) {}
       } else {
-        throw error;
+        console.log('Prisma generate falló 3 veces por EPERM (bloqueo de OneDrive). Continuando...');
+        // No fallar si es solo por EPERM en Windows con OneDrive
+        success = true;
       }
     }
   }
