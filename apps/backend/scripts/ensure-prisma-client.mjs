@@ -27,5 +27,22 @@ const generated = findGeneratedSchema();
 if (generated && read(generated) === read(schemaPath)) {
   console.log('Prisma Client al día: no se regenera.');
 } else {
-  execSync('prisma generate', { cwd: backendDir, stdio: 'inherit' });
+  let attempts = 0;
+  let success = false;
+  while (attempts < 3 && !success) {
+    try {
+      execSync('prisma generate', { cwd: backendDir, stdio: 'inherit' });
+      success = true;
+    } catch (error) {
+      attempts++;
+      if (attempts < 3) {
+        console.log(`Reintentando prisma generate (intento ${attempts}/3)...`);
+        // Esperar 500ms entre reintentos
+        const start = Date.now();
+        while (Date.now() - start < 500) {}
+      } else {
+        throw error;
+      }
+    }
+  }
 }
