@@ -49,8 +49,10 @@ o detener, sin borrar volumenes.
 ## Publicación
 
 - [Vercel](vercel/README.md) publica el frontend mediante GitHub Actions. Preview puede seguir a CI desde `dev` y PR internas elegibles. Production se inicia por dispatch.
-- [Render](render/README.md) configura el backend de Dev y el despliegue desde `dev` tras los checks. Las migraciones se aplican por separado.
-- [Azure](azure/README.md) contiene Bicep, el ZIP de la API y el procedimiento manual para validar un checkpoint temporal.
+- [Frontend Docker](frontend/README.md): imagen standalone de producción y controles locales/CI, preparada como alternativa sin cambiar los despliegues Vercel vigentes.
+- [Render](render/README.md) mantiene dos backends independientes: Dev desde `dev` y Production desde `main`. Production se publica mediante la [ventana controlada](../docs/production-release.md), con el mismo SHA del frontend. Las [migraciones](../docs/database-migrations.md) se aplican por separado.
+- Supabase mantiene dos proyectos separados para PostgreSQL/Auth/Cron; nunca reutilizar las credenciales de Dev en Production.
+- [Azure](azure/README.md) es un archivo histórico de Bicep/ZIP y procedimientos anteriores. Se dejó de utilizar por costos; no ejecutar ese checkpoint como parte de la entrega vigente.
 - [Supabase Cron](supabase/appointment-email-cron.sql) puede invocar al procesador de correos del backend cuando haya trabajos vencidos. La configuración de Vault y Resend se documenta en la [guía de operación](../docs/operations.md#notificaciones-de-turnos).
 
 La verificación del entorno publicado y la integración con monitoreo externo figuran en el [backlog](../docs/backlog.md).

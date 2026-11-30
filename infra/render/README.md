@@ -1,5 +1,73 @@
 # Backend Express/Prisma en Render Free
 
+## Production con Docker (configuración preparada, no aplicada remotamente)
+
+`infra/render/Dockerfile` construye el backend con Node 22 bookworm-slim fijado por digest.
+Usa etapas separadas de compilación y dependencias de producción, `npm ci`, cliente Prisma
+generado en Linux y usuario `node` (UID/GID 1000). El contexto tiene una allowlist propia:
+no incluye frontend, tests, seeds, `.env`, credenciales ni migraciones. La imagen final no
+incluye compiladores, hot reload ni herramientas de calidad. No ejecuta migraciones al
+construir o arrancar; se conserva el workflow manual de base de datos.
+
+Validación local desde la raíz (sin conexiones remotas):
+
+```powershell
+docker build -f infra/render/Dockerfile -t turnosmart-backend:production-check .
+$Check = (Resolve-Path infra/render/check-runtime.mjs).Path
+docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=16m --mount "type=bind,source=$Check,target=/checks/check-runtime.mjs,readonly" --entrypoint node turnosmart-backend:production-check /checks/check-runtime.mjs --production-image
+docker image inspect turnosmart-backend:production-check --format '{{.Size}} {{.Config.User}}'
+```
+
+CI conserva todos los quality gates actuales y agrega sólo build/smoke de esta imagen dentro
+de `Quality Checks`. El Dockerfile no repite lint, typecheck ni tests. El smoke verifica usuario,
+dependencias ausentes, motor Prisma, shared, PORT, SHA, health, ready fallido sin BD, auth, CORS
+y salida limpia con SIGTERM. No monta secretos ni usa bases remotas.
+
+En el servicio **Production existente**, después de CI, backup y migraciones aprobados:
+
+| Campo                | Valor                                                     |
+| -------------------- | --------------------------------------------------------- |
+| Rama                 | `main` exclusivamente                                     |
+| Runtime              | Docker, construido desde el repositorio                   |
+| Root Directory       | vacío                                                     |
+| Dockerfile Path      | `infra/render/Dockerfile`                                 |
+| Docker Build Context | `.` (raíz)                                                |
+| Docker Command       | vacío: usar `CMD` directo de Node                         |
+| Health Check Path    | `/health`                                                 |
+| Pre-Deploy Command   | vacío                                                     |
+| Auto-Deploy          | Off durante la ventana; no sustituir los controles CI/SHA |
+
+Conservar variables y secretos actuales en Render. Render puede ofrecerlos como build args,
+pero este Dockerfile no declara ni consume ARG de secretos: la imagen no los necesita.
+No interpolarlos en RUN ni copiarlos al contexto. Render proporciona `PORT` y `RENDER_GIT_COMMIT` en ejecución;
+no fijar SHA falsos. Verificar después `/health` y `/ready` con el SHA candidato exacto antes
+de promover Vercel. Docker no cambia CORS, aislamiento Dev/Production ni permisos.
+
+Render permite cambiar runtime desde Settings → Build → Source → Edit; guardar el cambio
+inicia un despliegue, por lo que **no hacerlo antes de la ventana autorizada**. Registrar la
+configuración anterior y confirmar que `main` sigue en el SHA aprobado. No sincronizar el
+Blueprint de Dev ni crear otro servicio para Production. [Runtime de Render](https://render.com/docs/native-runtimes).
+
+Rollback: conservar el deploy nativo anterior y su SHA/configuración. Si el contenedor falla,
+no promover frontend; volver al deploy anterior y, si requiere reconstrucción nativa, restaurar
+runtime Node, Build `npm run build:render`, Start `npm run start:render`, raíz vacía y SHA
+anterior compatible. El rollback de aplicación **no revierte esquema ni datos**: ante una
+migración incompatible seguir [el runbook](../../docs/production-release.md) y la estrategia
+de recuperación de PostgreSQL en operations. Probar rollback remoto queda pendiente.
+
+Evidencia local del 30/11/2026: Node 22.23.4, usuario efectivo 1000:1000, build y smoke
+con filesystem readonly/capabilities eliminadas aprobados. También `/health` y `/ready`
+respondieron 200 contra PostgreSQL 16 sintético y PID 1 terminó con código 0 tras SIGTERM.
+Imagen local `turnosmart-backend:production-check`: contenido de 127.630.051 bytes
+(aprox. 127,6 MB); Docker Desktop informa 537 MB de uso total al guardar contenido comprimido
+y descomprimido. [Cómo almacena containerd](https://docs.docker.com/engine/storage/containerd/#disk-space-usage).
+La imagen no incluye npm/npx/yarn, Prisma CLI ni TypeScript; se verificaron también
+dependencias anidadas. No se ejecutó un escáner CVE de la imagen ni pruebas contra Supabase
+remoto/Resend/Gemini. El digest de Node y los paquetes del sistema requieren mantenimiento
+periódico; estas pruebas no certifican ausencia de vulnerabilidades. No se publicó la imagen.
+
+## Dev nativo (sin cambios)
+
 Un Web Service nativo Node 22 desde GitHub, con Supabase Cloud existente. Sin
 Render Postgres, discos, frontend ni servicios pagos.
 `render.yaml` en la raiz documenta el servicio; crear/sincronizar un Blueprint

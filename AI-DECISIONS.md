@@ -617,3 +617,90 @@ Indicar que se verifico, que se descarto, que se modifico y por que.
 
 **Resultado**  
 Registrar el estado final y, cuando exista, la evidencia asociada: archivo, prueba, commit, pull request o despliegue.
+
+---
+
+## 2026-11-30 - Backend Production con Docker en Render
+
+**Problema abordado**
+
+Preparar el backend de Production como imagen reproducible con menos herramientas y sin
+alterar Docker Dev, frontend, migraciones, contratos ni reglas de negocio.
+
+**Prompt / herramienta utilizada**
+
+Solicitud explícita del equipo: Node 22 bookworm-slim, multi-stage, npm ci, usuario no root,
+workspaces/shared/Prisma compatibles y quality gates preservados. Implementación asistida por Codex.
+
+**Código / arquitectura propuesta por IA**
+
+`infra/render/Dockerfile` y su contexto allowlist separan compilación, instalación de producción
+y runtime. Imagen Node fijada por digest, OpenSSL/CA, Prisma generado en Linux y resuelto según
+su ubicación real en npm workspaces. La imagen final utiliza UID/GID 1000, CMD directo de Node,
+PORT dinámico, healthcheck y SIGTERM; no incluye fuentes de la app, tests, seeds, secretos,
+migraciones, Prisma CLI, TypeScript ni gestores npm/npx/yarn. Las migraciones siguen en el
+workflow manual existente. Render Dev y su manifiesto permanecen nativos y sin cambios.
+
+**Validación y corrección humana**
+
+La petición y límites fueron definidos por el equipo. La validación técnica asistida detectó
+dos supuestos incorrectos: Prisma no estaba hoisted en la raíz y npm conservaba peers opcionales
+de generación pese a omit=dev. Se resolvió el cliente desde su workspace y se omitieron
+dependencias dev/optional/peer en la etapa de producción, conservando el cliente generado.
+No se actualizaron versiones ni lockfile. La revisión humana de la integración queda pendiente;
+no se atribuye aprobación docente o despliegue a estas pruebas.
+
+**Resultado y evidencia local**
+
+Build Docker y smoke con filesystem readonly, capabilities eliminadas y no-new-privileges
+aprobados: Node 22.23.4, UID 1000, shared, motor Prisma, ausencia de herramientas/secretos,
+PORT, SHA, health, ready 503 sin BD, autenticación, CORS y SIGTERM con salida 0. Un PostgreSQL 16
+descartable confirmó ready 200 y el cierre de Node como PID 1; se eliminaron sólo esos contenedores.
+Tamaño observado: contenido 127.630.051 bytes; uso total Docker Desktop/containerd 537 MB.
+Los 30 tests de deploy-config pasan, incluida la regresión del Docker gate dentro de Quality Checks.
+No se repiten lint/typecheck/tests dentro del Dockerfile ni se omiten controles en GitHub Actions.
+Configuración, rollback y límites documentados en infra/render/README.md y production-release.md.
+No se ejecutó escaneo CVE de imagen, entrega de proveedores ni rollback remoto. Sin commits,
+pushes, migraciones remotas, publicación de imagen o cambios de infraestructura.
+
+---
+
+## 2026-11-30 - Frontend Production standalone con Docker
+
+**Problema y decisión asistida por Codex**
+
+A pedido del equipo se prepara una imagen alternativa de producción para el frontend,
+reutilizando Node 22 bookworm-slim fijado por digest y el patrón multi-stage del backend.
+Vercel Preview/Production y Docker Dev conservan sus mecanismos actuales. No se agregan
+dependencias ni se modifica el lockfile, autenticación, contratos o código funcional.
+
+**Implementación y límites**
+
+`infra/frontend/Dockerfile` instala con npm ci por workspace, compila shared y Next standalone,
+verifica el bundle público y copia únicamente standalone/static/public al runtime. Se excluyen
+secretos y caches del contexto; se retiran gestores de paquetes y se ejecuta como UID/GID 1000.
+Un inicializador mínimo crea la caché efímera en /tmp e importa el servidor en el mismo proceso,
+compatible con filesystem readonly y el manejo nativo de SIGTERM. NEXT_PUBLIC se fija en build;
+una imagen no puede cambiar de entorno mediante variables de runtime. No ejecuta migraciones.
+
+CI conserva sus controles y agrega build/smoke y Trivy fijado por digest, sin socket Docker,
+secretos ni excepciones al fallo HIGH/CRITICAL. Una revisión independiente detectó el enlace
+de caché inicialmente sin destino al usar tmpfs vacío; se corrigió preparando el directorio
+al arrancar. Se amplió únicamente el temporal de Trivy para permitir descomprimir su DB.
+
+**Validación local y revisión pendiente**
+
+Build con Node 22.23.4 y Next 16.4.5, bundle público, smoke readonly/sin red, usuario 1000,
+PORT, caché, rutas, assets y SIGTERM aprobados. Next completa su cierre nativo con código 143;
+no se reemplaza su handler para forzar salida 0. Pasan 64 tests de configuración/entorno público
+y cinco E2E Chromium contra la imagen, con Auth/API simuladas, incluyendo 1366 y 375 px.
+La revisión estática independiente no identificó bloqueantes restantes. La integración humana,
+CI remoto y cualquier publicación/rollback remoto siguen pendientes; no se atribuyen a las
+pruebas locales. Comandos y evidencia del escaneo se registran en infra/frontend/README.md.
+
+Trivy redujo sus hallazgos Debian de 41 a 33 tras aplicar los parches disponibles del sistema
+en el runtime. Persisten 32 HIGH y 1 CRITICAL (nueve CVE); el gate devuelve exit 1. No hay
+hallazgos Node ni secretos HIGH/CRITICAL. La nota oficial de Debian sobre contrib/minizip se
+documenta como evidencia de aplicabilidad, sin exclusiones automáticas. El artefacto funcional
+está validado localmente, pero la aprobación de seguridad sigue bloqueada. Tamaño observado:
+112.329.579 bytes de contenido y 459 MB de uso local Docker Desktop/containerd.
