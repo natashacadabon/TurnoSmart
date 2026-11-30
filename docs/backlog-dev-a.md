@@ -2,6 +2,8 @@
 
 Registro histórico del 26 de octubre de 2026. Desde ese corte se integraron el score real, el historial desde la agenda, los flujos de Vercel y escenarios Playwright de turnos. El trabajo vigente y las verificaciones pendientes están en el [backlog general](backlog.md).
 
+Las alternativas Azure, budgets y ventanas de la tabla siguiente pertenecen a ese corte. Azure se dejó de utilizar por costos; el destino vigente es Vercel/Render/Supabase y no queda una elección de proveedor pendiente. Ver [costos](costs.md).
+
 | ID  | Tarea                                                              | h   | Estado              | Dónde                                                           | Falta para aceptar                                                   |
 | --- | ------------------------------------------------------------------ | --- | ------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------- |
 | A01 | Contratos comunes: identidad, errores, consumo de shared           | 3   | Implementado        | `packages/shared`, `docs/contracts.md`                          | Revisión de B y C                                                    |

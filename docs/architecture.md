@@ -16,9 +16,9 @@ Next.js y Material UI presentan las pantallas del negocio. FullCalendar dibuja l
 
 ## Identidad y aislamiento
 
-- Supabase Auth valida la sesión con `auth.getUser`. Express resuelve el acceso: un ADMIN global (perfil `ADMIN` con `business_id` NULL) sólo usa el panel de la plataforma y un OWNER activo opera su negocio. La Data API de Supabase está cerrada para `anon` y `authenticated` (ver [identidad y seguridad](identity-security.md)). El onboarding crea negocio y perfil OWNER en una transacción y devuelve el negocio ganador ante solicitudes concurrentes.
+- Supabase Auth valida la sesión con `auth.getUser`. Express resuelve el acceso: un ADMIN global (perfil `ADMIN` con `business_id` NULL) sólo usa el panel de la plataforma y un OWNER activo opera su negocio. ADMIN crea el negocio e invita al OWNER; el invitado registra/verifica su cuenta y acepta el token en `/onboarding`. No hay alta pública de negocios. Ver [identidad y seguridad](identity-security.md).
 - `Business` es la raíz del tenant. Los repositorios filtran por su ID tomado del perfil. Las relaciones compuestas impiden referencias entre negocios y la API responde 404 para recursos de otro tenant.
-- PostgreSQL aplica RLS a las tablas de dominio expuestas a la Data API. La conexión de Prisma puede omitir RLS y depende de los filtros del backend. Las migraciones de notificaciones y acciones públicas revocan acceso directo a enlaces, avisos y cola, y revocan la escritura directa de turnos y eventos. Revisar los permisos restantes de la Data API es parte del [backlog](backlog.md).
+- Las migraciones cierran el acceso de `anon`, `authenticated` y `PUBLIC` al schema de datos y habilitan RLS como segunda barrera. El frontend usa Supabase para Auth y Express para datos. Prisma depende también de los filtros por negocio del backend. La aceptación contra el proyecto Supabase publicado sigue en el [backlog](backlog.md); tener el SQL en Git no acredita que se haya aplicado allí.
 
 ## Agenda, reservas y riesgo
 
@@ -36,6 +36,8 @@ Los enlaces públicos se firman con HMAC y se limitan a una acción, destinatari
 
 ## Infraestructura y observabilidad
 
-Docker Compose provee PostgreSQL y Supabase Auth para desarrollo. GitHub Actions valida el monorepo y publica el frontend en Vercel cuando se habilita el flujo correspondiente. Render tiene una configuración para el backend de Dev. Azure App Service tiene Bicep y un artefacto ZIP para un despliegue manual de checkpoint.
+Docker Compose provee PostgreSQL, Supabase Auth y Mailpit para desarrollo. GitHub Actions valida el monorepo y publica el frontend en un proyecto Vercel: Dev/PR elegibles usan Preview y Main usa Production por dispatch. Hay dos servicios Render y dos proyectos Supabase independientes, uno por entorno. Las migraciones se consultan/aplican mediante workflow manual con sus propios environments y no forman parte del arranque de Render.
 
-Express emite logs JSON y IDs de solicitud, expone `/health` y `/ready`, y publica contadores HTTP en memoria en `/metrics`. La integración con monitoreo externo y la verificación de los servicios publicados figuran en el [backlog](backlog.md).
+Azure se retiró del alcance operativo por costos; sus archivos Bicep/ZIP quedan como antecedentes. No es un destino de contingencia automático. La [decisión de costos](costs.md) y el [runbook de Production](production-release.md) describen el alcance vigente. La publicación exige el mismo SHA completo en CI, backend Render y artefacto Vercel.
+
+Express emite logs JSON e IDs de solicitud, expone `/health` y `/ready`, y publica contadores en memoria en `/metrics`. En producción, métricas exige `METRICS_TOKEN`; sin configurarlo responde 404. Monitoreo externo y validación de servicios publicados figuran en el [backlog](backlog.md).

@@ -243,6 +243,10 @@ function promotionFixture(overrides = {}) {
             }
           : {}),
       });
+    if (url.pathname === `/v2/deployments/${deployment.id}/aliases`) {
+      assert(posted, 'Los aliases se verifican después de solicitar la promoción');
+      return Response.json(overrides.aliases ?? { aliases: [{ alias: 'production.vercel.app' }] });
+    }
     assert.fail('Consulta no esperada');
   };
   return { source, request, calls };
@@ -255,7 +259,73 @@ test('Promoción usa la operación oficial con teamId y acredita job y dominio a
     'https://production.vercel.app',
   );
   assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
-  assert(!f.calls.some((call) => /teams|user|domains|aliases/.test(call.path)));
+  assert(!f.calls.some((call) => /\/teams|\/user|\/domains/.test(call.path)));
+  assert(
+    f.calls.some(
+      (call) => call.path === '/v2/deployments/dpl_fixture/aliases' && call.method === 'GET',
+    ),
+  );
+});
+
+test('Promoción con skip-domain valida aliases actuales aunque los de creación estén vacíos', async () => {
+  const f = promotionFixture({ assigned: { alias: [] } });
+  assert.equal(
+    await promoteProduction(f.source, f.request, async () => {}),
+    'https://production.vercel.app',
+  );
+  assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+});
+
+test('Promoción espera aliases actuales sin repetir POST ni aceptar redirecciones como destino', async () => {
+  const override = { assigned: { alias: [] }, aliases: { aliases: [] } };
+  const f = promotionFixture(override);
+  let waits = 0;
+  assert.equal(
+    await promoteProduction(f.source, f.request, async () => {
+      waits++;
+      override.aliases.aliases = [
+        { alias: 'redirect.example', redirect: 'other.example' },
+        { alias: 'production.vercel.app' },
+      ];
+    }),
+    'https://production.vercel.app',
+  );
+  assert.equal(waits, 1);
+  assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+});
+
+test('La lectura de aliases falla cerrada ante HTTP rechazado o payload inválido sin filtrar secretos', async () => {
+  for (const status of [403, 404, 500]) {
+    const f = promotionFixture();
+    await assert.rejects(
+      () =>
+        promoteProduction(
+          f.source,
+          (url, options) =>
+            url.pathname.endsWith('/aliases')
+              ? new Response('fixture-secret', { status })
+              : f.request(url, options),
+          async () => {},
+        ),
+      (error) => {
+        assert(error.message.includes(`HTTP ${status}`));
+        assert(!String(error).includes('fixture-secret'));
+        return true;
+      },
+    );
+    assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+  }
+  const f = promotionFixture({
+    aliases: { aliases: [{ alias: 'https://fixture-secret/?token=fixture-secret' }] },
+  });
+  await assert.rejects(
+    () => promoteProduction(f.source, f.request, async () => {}),
+    (error) => {
+      assert.match(error.message, /campos inválidos=alias/);
+      assert(!String(error).includes('fixture-secret'));
+      return true;
+    },
+  );
 });
 
 test('La verificación posterior identifica los campos inválidos sin publicar valores de la API', async () => {
@@ -263,7 +333,6 @@ test('La verificación posterior identifica los campos inválidos sin publicar v
     ['aliasAssigned', { aliasAssigned: false }],
     ['ownerId', { ownerId: 'fixture-secret' }],
     ['meta.turnosmartMergeSha', { meta: { turnosmartMergeSha: 'fixture-secret' } }],
-    ['alias', { alias: ['https://fixture-secret/?token=fixture-secret'] }],
   ]) {
     const f = promotionFixture({ assigned });
     await assert.rejects(
@@ -414,8 +483,15 @@ test('Aceptar la petición no acredita publicación: rechaza fallos, reemplazos,
         },
       },
     },
-    { assigned: { alias: [] } },
-    { assigned: { alias: ['https://other.com/?secret=x'] } },
+    ...[
+      { aliases: [] },
+      {},
+      { aliases: null },
+      { aliases: ['production.vercel.app'] },
+      { aliases: [null] },
+      { aliases: [{ alias: 'https://other.com/?secret=x' }] },
+      { aliases: [{ alias: 'production.vercel.app', redirect: 'other.example' }] },
+    ].map((aliases) => ({ aliases })),
     { assigned: { aliasAssigned: false } },
     { assigned: { aliasError: { code: 'error' } } },
     { assigned: { id: 'dpl_other' } },

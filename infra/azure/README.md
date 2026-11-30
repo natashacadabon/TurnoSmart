@@ -1,4 +1,8 @@
-# B07 — Azure minimo, M1–M2 (preparado, sin desplegar)
+# B07 — Azure (archivo histórico, fuera del alcance vigente)
+
+**Decisión del 29/11/2026:** dejamos de utilizar Azure por costos. La entrega usa Vercel, Render y Supabase; ver [costos](../../docs/costs.md). Los siguientes procedimientos y validaciones se conservan como antecedentes de B07, no como pasos de instalación, publicación ni demo actuales. Su presencia no acredita recursos activos, gastos, despliegues o eliminación de recursos. No ejecutar las operaciones cloud de esta guía sin una decisión nueva y autorización específica.
+
+## Diseño y procedimientos históricos
 
 RG temporal → Plan Linux **F1** (default, una instancia compartida) → App Service
 **Node 22**, HTTPS Only/TLS 1.2, `node dist/index.js`. Reutiliza Supabase Cloud;
