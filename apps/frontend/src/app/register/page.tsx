@@ -19,11 +19,14 @@ export default function RegisterPage() {
   const { status, me, signUp } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [errorField, setErrorField] = useState<'password' | 'confirmation' | null>(null);
+  const [errorField, setErrorField] = useState<'fullName' | 'password' | 'confirmation' | null>(
+    null,
+  );
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -32,6 +35,11 @@ export default function RegisterPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!fullName.trim() || fullName.trim().length > 120) {
+      setErrorField('fullName');
+      setError('Ingresá tu nombre completo (hasta 120 caracteres).');
+      return;
+    }
     const problem = newPasswordProblem(password, confirmation);
     setErrorField(problem?.field ?? null);
     if (problem) {
@@ -41,7 +49,7 @@ export default function RegisterPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await signUp(email.trim(), password);
+      await signUp(email.trim(), password, fullName.trim());
       setSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo crear la cuenta');
@@ -55,25 +63,42 @@ export default function RegisterPage() {
       <Stack component="form" spacing={2.5} onSubmit={onSubmit}>
         <div>
           <Typography variant="h1">Creá tu cuenta</Typography>
+          <Typography variant="overline" color="primary">
+            Paso 1 · Registro y verificación
+          </Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-            Usá el email al que te llegó la invitación. Después de verificar el correo vas a
-            ingresar el token que te dio el administrador de la plataforma.
+            Usá el email al que te llegó la invitación. Después de verificar el correo vas a aceptar
+            la invitación con el token recibido. Si ya tenés cuenta, iniciá sesión.
           </Typography>
         </div>
         {sent ? (
           <Alert severity="success" data-testid="register-sent">
             Te enviamos un enlace de verificación a {email.trim()}. Abrilo para continuar; vence en
-            una hora. Si ya tenías cuenta, iniciá sesión o recuperá tu contraseña.
+            una hora. Si ya tenías cuenta, iniciá sesión o recuperá tu contraseña. Después de
+            verificar, volvé a esta pestaña para continuar. Si abriste otra pestaña, volvé a abrir
+            el enlace de invitación o copiá el token de ese correo.
           </Alert>
         ) : (
           <>
             {error && <AuthErrorAlert>{error}</AuthErrorAlert>}
             <TextField
+              label="Nombre completo"
+              autoComplete="name"
+              autoFocus
+              required
+              value={fullName}
+              error={errorField === 'fullName'}
+              onChange={(e) => {
+                setFullName(e.target.value);
+                setErrorField(null);
+              }}
+              slotProps={{ htmlInput: { maxLength: 120 } }}
+            />
+            <TextField
               label="Email"
               type="email"
               autoComplete="email"
               required
-              autoFocus
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
