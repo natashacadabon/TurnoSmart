@@ -2,6 +2,8 @@
 
 Las entradas registran las decisiones y el estado de su fecha. Consultar el [README](README.md) y el [backlog](docs/backlog.md) para el estado vigente.
 
+La infraestructura vigente y el retiro de Azure por costos se registran en la [decisión del 29/11/2026](#2026-11-29---retiro-de-azure-del-alcance-operativo-por-costos). Las propuestas Azure anteriores se conservan como historia, no como instrucciones actuales.
+
 Este archivo registra decisiones relevantes de producto, arquitectura e implementacion tomadas por el equipo con asistencia de ChatGPT/Codex. La IA funciono como herramienta de analisis y desarrollo; la seleccion, validacion y responsabilidad final de cada decision corresponden al equipo de TurnoSmart.
 
 ## 2026-09-22 - Alcance y arquitectura del MVP
@@ -547,6 +549,39 @@ D08 sigue pendiente para accesos directos a Supabase. Sin commit ni push.
 
 ---
 
+## 2026-11-26 - Integración de roles ADMIN global/OWNER, acceso y endurecimiento (Yae)
+
+**Problema abordado**
+
+El equipo redefinió los roles: un ADMIN global administra negocios y propietarios, y el OWNER opera su negocio. Yae debía cerrar FINAL-10 (registro, verificación y recuperación), FINAL-02, FINAL-05B y FINAL-08 sobre ese modelo, que Sofi implementó en paralelo (PR #36).
+
+**Prompt / herramienta utilizada**
+
+Claude Code. Se pidió implementar la parte de Yae del backlog final y, después de traer `dev`, integrar el trabajo con el modelo de roles de Sofi.
+
+**Código / arquitectura propuesta por IA**
+
+- Primera propuesta: tabla `platform_admins` separada, enum sólo con OWNER y acceso sólo por invitación.
+- Integración: se adoptó el modelo de Sofi (PRs #36 y #46): ADMIN en `profiles` con `business_id` NULL, `profiles.active`, `/me` con `platformAdmin` y `accountDisabled`, panel ADMIN e invitaciones por token. Se descartaron los equivalentes propios (`access`/`reason`, `ACCOUNT_DISABLED`, `/sin-acceso`) y se agregó sólo un índice de email único para ADMIN.
+- Cuenta del invitado con verificación de correo, recuperación de contraseña y enlaces vencidos, con Mailpit local.
+- Revocación total de la Data API para `anon`/`authenticated`, con RLS como segunda barrera.
+- Lista cerrada de factores hacia Gemini, filtro de salida, tope global, circuito y factor de confirmación.
+- Métricas protegidas por token, SHA en logs y `/health`, y redacción de campos sensibles.
+
+**Validación y corrección humana**
+
+- Yae eligió construir sobre el modelo de Sofi, que ya estaba en `dev` y es la base de FINAL-11; se descartó `platform_admins`.
+- El alta de negocios es sólo por invitación, como definió Sofi en #46; `/register` crea la cuenta del invitado, que después acepta el token en `/onboarding`.
+- Los ADMIN por negocio existentes quedan como ADMIN globales, tal como definió la migración de Sofi.
+- Se corrigió el seed para que `owner@turnosmart.test` tenga la contraseña local conocida.
+- Las suites unitarias e integración se ejecutaron sobre bases descartables para no borrar datos demo.
+
+**Resultado**
+
+Código y pruebas en la rama `feat/final-yae-identidad-seguridad-ia`; detalle en [identidad y seguridad](docs/identity-security.md). Falta la evidencia en entornos publicados listada en ese documento.
+
+---
+
 ## 2026-11-11 - Detalle operativo y reprogramación de turnos
 
 **Problema abordado**
@@ -589,11 +624,187 @@ cancelación ni una versión esperada que detecte cambios concurrentes entre la
 
 ---
 
+## 2026-11-26 - Migraciones Prisma manuales y aisladas por entorno
+
+**Problema abordado**
+
+Consultar y aplicar migraciones en los dos Supabase sin preparar conexiones en
+PowerShell, mezclar destinos ni acoplar escrituras a cada deploy de Render.
+
+**Prompt / herramienta utilizada**
+
+Codex. El usuario pidió un workflow manual con status predeterminado, secrets
+por environment, Node 22, validación existente de destino, CI/SHA antes de escribir
+en Production y pruebas sin acceder a bases remotas. Autorizó rama, commit, push
+y PR hacia Dev, sin merge ni ejecución remota del workflow.
+
+**Código / arquitectura propuesta por IA**
+
+- `database-migrate.yml`, sólo `workflow_dispatch`, opciones dev/production y
+  status/deploy. Dev exige rama Dev; Production exclusivamente Main.
+- `database-dev` y `database-production` separan secrets `DATABASE_URL`/`DIRECT_URL`
+  y variable pública `SUPABASE_URL`. Las expectativas públicas son las existentes.
+- Reutilizar `assertSupabaseTarget` y el script npm `prisma:migrate`. Añadir
+  `prisma:status` y un coordinador acotado que valida, autoriza, consulta, aplica
+  sólo cuando se solicita y verifica el estado final.
+- Reutilizar el gate CI de los publicadores; comprobar el SHA vigente después de
+  esperar la cola y de nuevo inmediatamente antes de escribir. No usar permisos
+  de escritura de GitHub ni trasladar su token a Prisma.
+- Interpretar sólo el caso pendiente conocido de Prisma 6.12: exit 1 también
+  representa errores reales. Fallar cerrado ante salida desconocida. Omitir la
+  salida privada y resumir entorno, SHA, operación, fase y migraciones locales.
+- Serializar por base sin cancelar ejecuciones. No integrar migraciones en Render,
+  modificar SQL histórico, duplicar validadores ni introducir dependencias cloud.
+
+**Validación y corrección humana**
+
+El alcance y los límites fueron definidos por el usuario. Se inspeccionaron el
+validador, `prisma.config.ts`, los scripts npm, el gate CI y el CLI instalado.
+La revisión humana de la PR y la configuración de environments quedan pendientes;
+no se presentan los tests automatizados como aprobación humana ni prueba cloud.
+Las regresiones usan mocks y una conexión local inexistente; no Supabase real.
+Con Node 22.23.4 pasaron las nueve regresiones nuevas, las 62 de configuración
+frontend y `npm test` completo (14 instalación, 16 backup, 9 migraciones,
+4 Docker con dobles y 242 backend). También pasaron lint, typecheck,
+format:check, el parse YAML del workflow y `git diff --check`.
+
+**Resultado**
+
+Implementación versionada con pruebas integradas a `npm test` y procedimiento en
+`docs/database-migrations.md`. Requiere configurar los dos environments y aprobar
+la integración antes de usarla. No se ejecutó ninguna migración remota. La carrera
+entre GitHub y la base no puede eliminarse mediante una transacción compartida;
+los fallos SQL/runner requieren inspección y recuperación, no rollback automático.
+La consulta de configuración pública confirmó que ambos environments existen:
+Production sólo permite Main, pero Dev aún no restringe ramas. Queda pendiente
+limitar `database-dev` a Dev antes de usarlo; no se modificaron políticas remotas
+ni se inspeccionaron valores de secrets.
+
+---
+
+## 2026-11-26 - Diagnóstico seguro de validación en migraciones
+
+**Problema abordado**
+
+El workflow Dev/status falló en validación del destino sin informar la variable
+ni el tipo de rechazo: el coordinador descartaba el motivo del validador.
+
+**Prompt / herramienta utilizada**
+
+Codex. El usuario solicitó auditar el fallo e informar variable, tipo y fase sin
+exponer secretos. Se inspeccionó la ejecución 45921255276 sin desocultar conexiones.
+
+**Código / arquitectura propuesta por IA**
+
+Agregar metadata tipada a los errores del validador existente, conservando sus
+mensajes y restricciones. El coordinador sólo presenta nombres y códigos
+permitidos con descripciones fijas; nunca error.message, stack, cause o DSN.
+Errores desconocidos permanecen sanitizados. No modificar secrets ni migraciones.
+
+**Validación y corrección humana**
+
+La solicitud del usuario define el alcance; no se afirma revisión humana de la PR.
+Los logs confirmaron variables presentes, URLs públicas coherentes con Dev y fallo
+antes de Prisma. Las conexiones enmascaradas y el mensaje anterior no permiten
+atribuir retrospectivamente el rechazo a un secret concreto. Las pruebas
+reproducen casos sintéticos, incluido Dev/status con diez migraciones y TLS inválido;
+ese ejemplo no se presenta como causa confirmada del fallo remoto.
+Con Node 22.23.4 pasaron 13 pruebas del coordinador, incluida la salida real del
+CLI a log/resumen con exit 1, y 242 unitarias del backend. Typecheck aprobado.
+Lint, format:check, build backend y git diff --check también aprobados.
+
+**Resultado**
+
+Diagnósticos estructurados por variable/tipo/fase, con regresiones de rechazo y
+redacción de secretos. Queda pendiente ejecutar un status nuevo después de integrar
+para conocer el rechazo concreto del entorno remoto. No se ejecutó contra Supabase.
+
+---
+
+## 2026-11-26 - Clasificar resultados del subproceso Prisma sin ocultar códigos
+
+**Problema abordado**
+
+Dev/status del SHA a48ad0c falló en status inicial con UNEXPECTED_ERROR después
+de superar la validación del destino. La captura privada se descartaba sin
+preservar códigos Prisma ni distinguir historial, conexión o fallos del proceso.
+
+**Prompt / herramienta utilizada**
+
+Codex. El usuario solicitó auditar wrapper/config/workflow y reproducir Prisma
+real con Node 22, sin modificar secrets ni el validador ni ejecutar migraciones
+remotas. Autorizó rama, commit, push y PR.
+
+**Código / arquitectura propuesta por IA**
+
+Clasificar errores por marcadores conocidos y códigos Prisma, conservar exit code,
+señal, error de ejecución y tamaños de stdout/stderr, sin imprimir el contenido
+privado. Pendientes requieren el bloque positivo de Prisma con nombres locales;
+ningún exit 1 genérico habilita deploy. Conservar los gates de destino, CI y SHA.
+Añadir una prueba específica con PostgreSQL efímero local e historial sintético.
+
+**Validación y corrección humana**
+
+Se verificaron cwd raíz, npm workspace backend, variables del subprocess y carga
+de prisma.config.ts. Prisma 6.12 real devuelve 0 actualizado y 1 pendiente; ambos
+casos ya eran reconocidos por el parser previo. No se atribuye el fallo remoto
+a pendientes: el error original perdió su salida. Se reprodujeron además auth,
+conexión, TLS, divergencia y migraciones fallidas sin modificar bases existentes.
+En Windows auth/conexión/TLS devolvieron sólo Schema engine error; los códigos
+P1000/P1001/P1011 se prueban con dobles y sólo se reportan cuando Prisma los emite.
+
+**Resultado**
+
+Errores Prisma y del proceso dejan de convertirse en UNEXPECTED_ERROR genérico.
+El contenedor de prueba se eliminó verificando su identidad. No se alteraron
+secrets, validador, migraciones históricas, workflow ni configuración Prisma.
+La causa concreta del rechazo remoto requiere un status nuevo tras integrar;
+no se presenta la validación local como una ejecución cloud exitosa.
+Con Node 22.23.4 aprobaron 16 pruebas del wrapper y la integración Prisma/PostgreSQL
+con siete escenarios, además de lint, typecheck, format:check y git diff --check.
+
+---
+
+## 2026-11-29 - Retiro de Azure del alcance operativo por costos
+
+**Decisión del equipo**
+
+El usuario indicó dejar la utilización de Azure por costos. La entrega utiliza
+Vercel para frontend, dos servicios Render y dos proyectos Supabase independientes
+para Dev/Production; Resend para correo y Gemini opcional. Se busca evitar consumo
+adicional de crédito y riesgo de cargos, manteniendo el alcance académico de bajo costo.
+
+**Prompt / herramienta utilizada**
+
+Codex. Actualizar la documentación de arquitectura, instalación, despliegue, costos
+y cierre para que describa esa decisión y sea coherente con el código actual.
+
+**Alternativa conservada y límites**
+
+Los artefactos de `infra/azure`, las variables del selector y el dispatch legacy
+se conservan para trazabilidad y compatibilidad; no forman parte de la operación
+vigente ni autorizan desplegar Azure. El frontend sigue requiriendo ambos orígenes
+HTTPS por contrato, aunque el selector permanezca en `false`. No se retiran
+validaciones, pruebas ni variables mediante un cambio documental.
+
+**Validación y resultado**
+
+Se contrastaron ramas, workflows, scripts npm, contratos de build y el flujo de
+invitación OWNER. Se distinguió código integrado de aceptación cloud, y registros
+históricos de pruebas de resultados actuales. Los importes de octubre no son
+saldos vigentes ni se atribuyen como gasto causado por esta decisión.
+
+No se modifican runtime, contratos, workflows ni infraestructura. No se crearon,
+apagaron o eliminaron servicios remotos ni se consultó facturación. Si la consigna
+exige evidencia específica de Azure, registrar con docentes la aceptación de esta
+alternativa; no se presume concedida ni se retoma Azure automáticamente.
+
 ## Pendientes con docentes (A10)
 
 - [ ] Se acepta CD con disparo manual (`workflow_dispatch`) como "despliegue continuo"? Registrar respuesta y fecha.
 - [ ] Cuando puede cerrarse el entorno cloud de la demo del 09/11?
 - [ ] Se acepta demo local ante una caida externa, con validacion cloud posterior?
+- [ ] Si la consigna exige Azure, registrar la aceptación de Vercel/Render/Supabase como alternativa por costos, con fecha y responsable. La decisión técnica ya está tomada; falta acreditar esa aceptación académica cuando corresponda.
 
 Consulta enviada: _fecha, canal_ · Respuesta: _fecha, quien respondio, texto resumido_
 
@@ -617,90 +828,3 @@ Indicar que se verifico, que se descarto, que se modifico y por que.
 
 **Resultado**  
 Registrar el estado final y, cuando exista, la evidencia asociada: archivo, prueba, commit, pull request o despliegue.
-
----
-
-## 2026-11-30 - Backend Production con Docker en Render
-
-**Problema abordado**
-
-Preparar el backend de Production como imagen reproducible con menos herramientas y sin
-alterar Docker Dev, frontend, migraciones, contratos ni reglas de negocio.
-
-**Prompt / herramienta utilizada**
-
-Solicitud explícita del equipo: Node 22 bookworm-slim, multi-stage, npm ci, usuario no root,
-workspaces/shared/Prisma compatibles y quality gates preservados. Implementación asistida por Codex.
-
-**Código / arquitectura propuesta por IA**
-
-`infra/render/Dockerfile` y su contexto allowlist separan compilación, instalación de producción
-y runtime. Imagen Node fijada por digest, OpenSSL/CA, Prisma generado en Linux y resuelto según
-su ubicación real en npm workspaces. La imagen final utiliza UID/GID 1000, CMD directo de Node,
-PORT dinámico, healthcheck y SIGTERM; no incluye fuentes de la app, tests, seeds, secretos,
-migraciones, Prisma CLI, TypeScript ni gestores npm/npx/yarn. Las migraciones siguen en el
-workflow manual existente. Render Dev y su manifiesto permanecen nativos y sin cambios.
-
-**Validación y corrección humana**
-
-La petición y límites fueron definidos por el equipo. La validación técnica asistida detectó
-dos supuestos incorrectos: Prisma no estaba hoisted en la raíz y npm conservaba peers opcionales
-de generación pese a omit=dev. Se resolvió el cliente desde su workspace y se omitieron
-dependencias dev/optional/peer en la etapa de producción, conservando el cliente generado.
-No se actualizaron versiones ni lockfile. La revisión humana de la integración queda pendiente;
-no se atribuye aprobación docente o despliegue a estas pruebas.
-
-**Resultado y evidencia local**
-
-Build Docker y smoke con filesystem readonly, capabilities eliminadas y no-new-privileges
-aprobados: Node 22.23.4, UID 1000, shared, motor Prisma, ausencia de herramientas/secretos,
-PORT, SHA, health, ready 503 sin BD, autenticación, CORS y SIGTERM con salida 0. Un PostgreSQL 16
-descartable confirmó ready 200 y el cierre de Node como PID 1; se eliminaron sólo esos contenedores.
-Tamaño observado: contenido 127.630.051 bytes; uso total Docker Desktop/containerd 537 MB.
-Los 30 tests de deploy-config pasan, incluida la regresión del Docker gate dentro de Quality Checks.
-No se repiten lint/typecheck/tests dentro del Dockerfile ni se omiten controles en GitHub Actions.
-Configuración, rollback y límites documentados en infra/render/README.md y production-release.md.
-No se ejecutó escaneo CVE de imagen, entrega de proveedores ni rollback remoto. Sin commits,
-pushes, migraciones remotas, publicación de imagen o cambios de infraestructura.
-
----
-
-## 2026-11-30 - Frontend Production standalone con Docker
-
-**Problema y decisión asistida por Codex**
-
-A pedido del equipo se prepara una imagen alternativa de producción para el frontend,
-reutilizando Node 22 bookworm-slim fijado por digest y el patrón multi-stage del backend.
-Vercel Preview/Production y Docker Dev conservan sus mecanismos actuales. No se agregan
-dependencias ni se modifica el lockfile, autenticación, contratos o código funcional.
-
-**Implementación y límites**
-
-`infra/frontend/Dockerfile` instala con npm ci por workspace, compila shared y Next standalone,
-verifica el bundle público y copia únicamente standalone/static/public al runtime. Se excluyen
-secretos y caches del contexto; se retiran gestores de paquetes y se ejecuta como UID/GID 1000.
-Un inicializador mínimo crea la caché efímera en /tmp e importa el servidor en el mismo proceso,
-compatible con filesystem readonly y el manejo nativo de SIGTERM. NEXT_PUBLIC se fija en build;
-una imagen no puede cambiar de entorno mediante variables de runtime. No ejecuta migraciones.
-
-CI conserva sus controles y agrega build/smoke y Trivy fijado por digest, sin socket Docker,
-secretos ni excepciones al fallo HIGH/CRITICAL. Una revisión independiente detectó el enlace
-de caché inicialmente sin destino al usar tmpfs vacío; se corrigió preparando el directorio
-al arrancar. Se amplió únicamente el temporal de Trivy para permitir descomprimir su DB.
-
-**Validación local y revisión pendiente**
-
-Build con Node 22.23.4 y Next 16.4.5, bundle público, smoke readonly/sin red, usuario 1000,
-PORT, caché, rutas, assets y SIGTERM aprobados. Next completa su cierre nativo con código 143;
-no se reemplaza su handler para forzar salida 0. Pasan 64 tests de configuración/entorno público
-y cinco E2E Chromium contra la imagen, con Auth/API simuladas, incluyendo 1366 y 375 px.
-La revisión estática independiente no identificó bloqueantes restantes. La integración humana,
-CI remoto y cualquier publicación/rollback remoto siguen pendientes; no se atribuyen a las
-pruebas locales. Comandos y evidencia del escaneo se registran en infra/frontend/README.md.
-
-Trivy redujo sus hallazgos Debian de 41 a 33 tras aplicar los parches disponibles del sistema
-en el runtime. Persisten 32 HIGH y 1 CRITICAL (nueve CVE); el gate devuelve exit 1. No hay
-hallazgos Node ni secretos HIGH/CRITICAL. La nota oficial de Debian sobre contrib/minizip se
-documenta como evidencia de aplicabilidad, sin exclusiones automáticas. El artefacto funcional
-está validado localmente, pero la aprobación de seguridad sigue bloqueada. Tamaño observado:
-112.329.579 bytes de contenido y 459 MB de uso local Docker Desktop/containerd.
