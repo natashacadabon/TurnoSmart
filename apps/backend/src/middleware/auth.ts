@@ -30,7 +30,6 @@ export function authenticate(verifier: TokenVerifier): RequestHandler {
     next();
   };
 }
-
 /** Resuelve negocio y rol desde Profile. El negocio nunca se toma del request. */
 export function requireProfile(identity: IdentityRepository): RequestHandler {
   return async (req, _res, next) => {
@@ -53,7 +52,6 @@ export function requireProfile(identity: IdentityRepository): RequestHandler {
     next();
   };
 }
-
 /** Resuelve exclusivamente el ADMIN global. No crea contexto de negocio. */
 export function requirePlatformAdmin(identity: IdentityRepository): RequestHandler {
   return async (req, _res, next) => {

@@ -80,12 +80,14 @@ jobs:
         shell: bash
     permissions:
       contents: read
+      actions: read
     environment:
       name: vercel-${{ inputs.target == 'azure' && 'preview' || 'production' }}
       url: ${{ steps.promote.outputs.url || steps.upload.outputs.url }}
     concurrency:
       group: vercel-${{ inputs.target == 'azure' && 'checkpoint' || 'production' }}
       cancel-in-progress: false
+      queue: max
     env:
       DEPLOY_TARGET: ${{ inputs.target == 'azure' && 'preview' || 'production' }}
       VERCEL_CLI_VERSION: '65.9.0'
@@ -103,6 +105,28 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+
+      - name: Revalidate Production candidate after queue
+        if: env.DEPLOY_TARGET == 'production'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { assertCurrentRevision, assertSuccessfulCi } = await import(`${process.env.GITHUB_WORKSPACE}/apps/frontend/scripts/deploy-config.mjs`);
+            await assertCurrentRevision(github, context);
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: 'ci.yml', head_sha: context.sha,
+              event: 'push', per_page: 100
+            });
+            assertSuccessfulCi(data.workflow_runs, context.sha);
+
+      - name: Verify Production backend before build
+        if: env.DEPLOY_TARGET == 'production'
+        env:
+          EXPECTED_DEV_API: ${{ vars.EXPECTED_DEV_API }}
+          EXPECTED_DEV_SUPABASE: ${{ vars.EXPECTED_DEV_SUPABASE }}
+          EXPECTED_PRODUCTION_API: ${{ vars.EXPECTED_PRODUCTION_API }}
+          EXPECTED_PRODUCTION_SUPABASE: ${{ vars.EXPECTED_PRODUCTION_SUPABASE }}
+        run: node apps/frontend/scripts/deploy-config.mjs backend
 
       - name: Verify Vercel identity and project access
         env:
@@ -183,8 +207,13 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            const { assertCurrentRevision } = await import(`${process.env.GITHUB_WORKSPACE}/apps/frontend/scripts/deploy-config.mjs`);
+            const { assertCurrentRevision, assertSuccessfulCi } = await import(`${process.env.GITHUB_WORKSPACE}/apps/frontend/scripts/deploy-config.mjs`);
             await assertCurrentRevision(github, context);
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: 'ci.yml', head_sha: context.sha,
+              event: 'push', per_page: 100
+            });
+            assertSuccessfulCi(data.workflow_runs, context.sha);
 
       - name: Promote Production
         id: promote

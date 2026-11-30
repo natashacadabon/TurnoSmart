@@ -5,6 +5,7 @@ Fuente de verdad en código: [`packages/shared/src`](../packages/shared/src). Es
 ## Convenciones
 
 - IDs UUID. Timestamps ISO 8601 en UTC (`2026-11-09T14:00:00.000Z`).
+- Las mutaciones de turnos aceptan `X-Request-Id`; el cliente debe reutilizarlo al reintentar la misma operaciÃ³n. La API devuelve el mismo resultado sin crear otro turno, score ni evento.
 - Fechas locales `YYYY-MM-DD`; horarios recurrentes `HH:mm`; día 0 = domingo.
 - La fecha de consulta de slots se interpreta en `Business.timezone` (IANA). Los filtros `from` y `to` del listado de turnos usan días UTC, con ambos días incluidos.
 - Rutas autenticadas: `Authorization: Bearer <access_token de Supabase>`. Las rutas públicas de acciones usan el token firmado del enlace en el body y no requieren sesión del personal.
@@ -52,10 +53,9 @@ interface AuthContext {
 }
 ```
 
-`ADMIN` se informa en `GET /api/me` como `platformAdmin: true`, con `business: null`; no atraviesa las rutas operativas ni recibe un `AuthContext` de negocio.
-
-Matriz de permisos (`PERMISSIONS` en shared): ADMIN es global y no tiene acceso operativo a un negocio. OWNER
-configura el negocio, gestiona clientes y turnos y pide explicaciones. Todas las rutas de negocio requieren OWNER.
+Sólo un OWNER activo opera las rutas del negocio. El ADMIN global (perfil `ADMIN` con `business_id` NULL,
+`AdminContext`) usa únicamente las rutas del panel de la plataforma (`requirePlatformAdmin`). Matriz completa en
+[identidad y seguridad](identity-security.md#matriz-de-permisos).
 
 ## Identidad
 
@@ -88,18 +88,23 @@ configura el negocio, gestiona clientes y turnos y pide explicaciones. Todas las
 
 - `GET /api/appointments/:id/events` → `AppointmentEventDto[]` en orden cronológico:
   `{ id, appointmentId, type, metadata, createdAt }`. `type` pertenece por defecto a `APPOINTMENT_EVENT_TYPES` del contrato compartido. `includeRequests=true` agrega `RESCHEDULE_REQUESTED` y `RESCHEDULE_REQUEST_DISMISSED`. El turno y el evento se escriben atómicamente. Los metadatos pueden incluir la transición, el actor o la referencia a una solicitud, según el evento.
-- `POST /api/appointments/:id/risk/explanation` →
-  `RiskExplanationResponse { risk, explanation: { summary, recommendations[] }, model, generatedAt, disclaimer }`.
-- El score se calcula y persiste al crear o reprogramar. Gemini recibe el score, nivel y los factores `{ code, label, impact, value? }` saneados.
+- `POST /api/appointments/:id/risk/explanation[?refresh=true]` →
+  `RiskExplanationResponse { risk, explanation: { summary, recommendations[] }, model, generatedAt, disclaimer, cached }`.
+  La explicación de cada versión del score queda en memoria del servidor: repetir el pedido devuelve `cached: true`
+  sin llamar a Gemini ni consumir el límite por usuario. `refresh=true` fuerza una nueva y sí consume el límite.
+- El score se calcula y persiste al crear o reprogramar, y la confirmación le suma su factor. Gemini recibe el score, nivel
+  y sólo los factores permitidos con etiqueta y significado fijos.
 
 ## Turnos
 
 - `GET /api/appointments?from=&to=&status=&page=&pageSize=` devuelve `AppointmentsResponse`.
 - `POST /api/appointments` recibe `{ customerId, serviceId, startsAt, notes? }` y devuelve `201` con el turno.
 - `GET /api/appointments/:id` devuelve `AppointmentDto`.
+- La reserva, su evento, el score de riesgo y los recordatorios se confirman en una Ãºnica transacciÃ³n.
 - `PATCH /api/appointments/:id` permite modificar únicamente `notes`.
 - `POST /api/appointments/:id/reschedule` recibe `{ startsAt }` y mantiene el estado actual.
 - Las acciones de estado usan `POST /api/appointments/:id/{confirm,cancel,complete,no-show}`.
+- Las operaciones concurrentes se serializan mediante el lock del negocio y los conflictos de horario devuelven `409 APPOINTMENT_TIME_CONFLICT`.
 
 Un turno activo usa `operationalStatus: SCHEDULED`. Su `confirmationStatus` puede ser `PENDING` o `CONFIRMED`. El campo `status` y su filtro conservan la proyección anterior. `CANCELLED`, `COMPLETED` y `NO_SHOW` son estados terminales. La reprogramación valida disponibilidad y solapamientos dentro de la transacción y conserva la confirmación. Un conflicto de horario devuelve `409 APPOINTMENT_TIME_CONFLICT`. Un cambio efectivo de horario invalida los enlaces anteriores.
 

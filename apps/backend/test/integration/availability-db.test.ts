@@ -27,10 +27,15 @@ let owner: { Authorization: string };
 let other: { Authorization: string };
 let admin: { Authorization: string };
 
-async function member(id: string, role: 'OWNER') {
+async function member(id: string) {
   const user = ctx.verifier.addUser();
   await prisma.profile.create({
-    data: { id: user.id, businessId: id, email: `${user.id}@test.local`, role },
+    data: {
+      id: user.id,
+      businessId: id,
+      email: `${user.id}@test.local`,
+      role: 'OWNER',
+    },
   });
   return { Authorization: `Bearer ${user.token}` };
 }
@@ -64,8 +69,8 @@ beforeEach(async () => {
   const second = await prisma.business.create({ data: { name: 'B04 other', timezone: 'UTC' } });
   otherId = second.id;
   createdBusinesses.push(otherId);
-  owner = await member(businessId, 'OWNER');
-  other = await member(otherId, 'OWNER');
+  owner = await member(businessId);
+  other = await member(otherId);
   const globalAdmin = ctx.verifier.addUser();
   await prisma.profile.create({
     data: {
@@ -94,8 +99,8 @@ describe('B04 API + PostgreSQL', () => {
     // Solo los horarios iniciales. Los turnos de prueba no deben impedir editar la semana.
     const data = { ...fixtures, appointments: [] };
     await seedDomain(prisma, data, profiles);
-    const headers = await member(edited!.id, 'OWNER');
-    const closedHeaders = await member(closed!.id, 'OWNER');
+    const headers = await member(edited!.id);
+    const closedHeaders = await member(closed!.id);
     const editedRules = [
       { ...rule, startTime: '09:00', endTime: '12:00' },
       { ...rule, startTime: '14:00', endTime: '20:00' },
