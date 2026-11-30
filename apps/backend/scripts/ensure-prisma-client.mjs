@@ -28,7 +28,13 @@ const generated = findGeneratedSchema();
 function findQueryEngine() {
   let dir = backendDir;
   for (;;) {
-    const candidate = join(dir, 'node_modules', '.prisma', 'client', 'query_engine-windows.dll.node');
+    const candidate = join(
+      dir,
+      'node_modules',
+      '.prisma',
+      'client',
+      'query_engine-windows.dll.node',
+    );
     if (existsSync(candidate)) return candidate;
     const parent = dirname(dir);
     if (parent === dir) return null;
@@ -53,7 +59,7 @@ if (generated && read(generated) === read(schemaPath)) {
     } catch (error) {
       const errorStr = error.toString();
       const isEPERM = errorStr.includes('EPERM');
-      
+
       // Mostrar el output de Prisma de todos modos para debugging
       if (error.stdout) {
         process.stdout.write(error.stdout);
@@ -61,16 +67,20 @@ if (generated && read(generated) === read(schemaPath)) {
       if (error.stderr) {
         process.stderr.write(error.stderr);
       }
-      
+
       if (!isEPERM) throw error;
-      
+
       if (attempt < 3) {
         console.log(`EPERM desde OneDrive, reintentando (intento ${attempt}/3)...`);
         // Esperar antes de reintentar
         const start = Date.now();
-        while (Date.now() - start < 800) {}
+        while (Date.now() - start < 800) {
+          // Spin-wait intencional: permite que el sistema libere bloqueos de archivo
+        }
       } else {
-        console.log('Prisma generate falló 3 veces por EPERM (bloqueo de OneDrive). Continuando...');
+        console.log(
+          'Prisma generate falló 3 veces por EPERM (bloqueo de OneDrive). Continuando...',
+        );
         // No fallar si es solo por EPERM en Windows con OneDrive
         success = true;
       }
