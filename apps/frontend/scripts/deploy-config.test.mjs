@@ -18,6 +18,7 @@ import {
   verifyPublished,
   verifyProductionBackend,
   verifyVercelAccess,
+  promoteProduction,
   assertTrustedPreviewContext,
   previewOutcome,
 } from './deploy-config.mjs';
@@ -109,39 +110,30 @@ test('El resumen distingue publicado, reutilizado, omitido y fallido sin falsos 
     assert.equal(previewOutcome(candidate, jobs, output, stable).status, 'fallido');
 });
 
-test('El preflight Vercel comprueba proyecto, equipo e identidad por GET sin exponer errores del proveedor', async () => {
+test('El preflight valida proyecto y cuenta sin requerir acceso global a equipo/usuario', async () => {
   const source = { ...env, VERCEL_TOKEN: 'fixture-secret' };
-  const calls = [];
   const project = { id: env.VERCEL_PROJECT_ID, accountId: env.VERCEL_ORG_ID };
-  const team = { id: env.VERCEL_ORG_ID, slug: 'natcads-projects' };
-  const bodies = {
-    [`/v9/projects/${env.VERCEL_PROJECT_ID}`]: project,
-    [`/v2/teams/${env.VERCEL_ORG_ID}`]: team,
-    '/v2/user': { user: { id: 'fixture-user' } },
-  };
-  const request = async (url, options) => {
-    calls.push(url.pathname);
-    assert.equal(url.origin, 'https://api.vercel.com');
-    assert.equal(
-      url.searchParams.get('teamId'),
-      url.pathname === '/v2/user' ? null : env.VERCEL_ORG_ID,
+  for (const target of ['preview', 'production']) {
+    const calls = [];
+    const result = await verifyVercelAccess(
+      { ...source, DEPLOY_TARGET: target },
+      async (url, options) => {
+        calls.push(url.pathname);
+        assert.equal(url.origin, 'https://api.vercel.com');
+        assert.equal(url.searchParams.get('teamId'), env.VERCEL_ORG_ID);
+        assert.equal(options.method, 'GET');
+        assert.equal(options.redirect, 'error');
+        assert.equal(options.headers.Authorization, 'Bearer fixture-secret');
+        assert(options.signal instanceof AbortSignal);
+        // Regresión real: este token puede acceder al proyecto pero no listar equipos/usuarios.
+        return url.pathname === `/v9/projects/${env.VERCEL_PROJECT_ID}`
+          ? Response.json(project)
+          : new Response(null, { status: 403 });
+      },
     );
-    assert.equal(options.method, 'GET');
-    assert.equal(options.redirect, 'error');
-    assert.equal(options.headers.Authorization, 'Bearer fixture-secret');
-    assert(options.signal instanceof AbortSignal);
-    return Response.json(bodies[url.pathname]);
-  };
-  assert.deepEqual(await verifyVercelAccess(source, request), {
-    teamId: team.id,
-    teamSlug: team.slug,
-    projectId: project.id,
-  });
-  assert.deepEqual(calls, Object.keys(bodies));
-  calls.length = 0;
-  await verifyVercelAccess({ ...source, DEPLOY_TARGET: 'preview' }, request);
-  assert(!calls.includes('/v2/user'), 'Preview no requiere acceso a la identidad personal');
-
+    assert.deepEqual(result, { teamId: project.accountId, projectId: project.id });
+    assert.deepEqual(calls, [`/v9/projects/${env.VERCEL_PROJECT_ID}`]);
+  }
   for (const status of [401, 403, 404, 429, 500]) {
     await assert.rejects(
       () => verifyVercelAccess(source, async () => new Response('fixture-secret', { status })),
@@ -154,64 +146,28 @@ test('El preflight Vercel comprueba proyecto, equipo e identidad por GET sin exp
   }
   await assert.rejects(
     () =>
-      verifyVercelAccess(source, async (url) =>
-        url.pathname === '/v2/user'
-          ? new Response(null, { status: 404 })
-          : Response.json(bodies[url.pathname]),
-      ),
-    /identidad requerida.*\/v2\/user.*HTTP 404/,
-  );
-  await assert.rejects(
-    () =>
       verifyVercelAccess(source, async () => {
         throw new Error('fixture-secret');
       }),
-    /red, timeout o redirect/,
+    /red\/timeout/,
   );
   await assert.rejects(
     () => verifyVercelAccess(source, async () => new Response('not-json')),
-    /respuesta inválida/,
+    /JSON inválida/,
   );
   for (const override of [
     { ...project, id: 'prj_other' },
     { ...project, accountId: 'team_other' },
+    null,
   ])
     await assert.rejects(
       () => verifyVercelAccess(source, async () => Response.json(override)),
       /no corresponde/,
     );
-  await assert.rejects(
-    () =>
-      verifyVercelAccess(source, async (url) =>
-        Response.json(
-          url.pathname.startsWith('/v2/teams')
-            ? { ...team, id: 'team_other' }
-            : bodies[url.pathname],
-        ),
-      ),
-    /Equipo Vercel inválido/,
-  );
-  for (const slug of [undefined, null, '', '../another-team'])
-    await assert.rejects(
-      () =>
-        verifyVercelAccess(source, async (url) =>
-          Response.json(
-            url.pathname.startsWith('/v2/teams') ? { ...team, slug } : bodies[url.pathname],
-          ),
-        ),
-      /Equipo Vercel inválido/,
-    );
-  await assert.rejects(
-    () =>
-      verifyVercelAccess(source, async (url) =>
-        Response.json(url.pathname === '/v2/user' ? { user: null } : bodies[url.pathname]),
-      ),
-    /identidad de usuario compatible/,
-  );
   for (const override of [
     { VERCEL_TOKEN: '' },
     { VERCEL_ORG_ID: 'natcads-projects' },
-    { VERCEL_PROJECT_ID: 'another-project' },
+    { VERCEL_PROJECT_ID: 'other' },
     { DEPLOY_TARGET: 'invalid' },
   ])
     await assert.rejects(() =>
@@ -219,6 +175,344 @@ test('El preflight Vercel comprueba proyecto, equipo e identidad por GET sin exp
         assert.fail('No debe consultar con configuración inválida'),
       ),
     );
+});
+
+function promotionFixture(overrides = {}) {
+  const source = {
+    ...env,
+    VERCEL_TOKEN: 'fixture-secret',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_SHA: 'a'.repeat(40),
+    DEPLOYMENT_URL: 'https://fixture.vercel.app',
+  };
+  const project = {
+    id: env.VERCEL_PROJECT_ID,
+    accountId: env.VERCEL_ORG_ID,
+    lastAliasRequest: { requestedAt: 100 },
+  };
+  const deployment = {
+    id: 'dpl_fixture',
+    projectId: project.id,
+    ownerId: project.accountId,
+    url: 'fixture.vercel.app',
+    target: 'production',
+    readyState: 'READY',
+    meta: { turnosmartMergeSha: source.GITHUB_SHA },
+  };
+  const completed = {
+    ...project,
+    lastAliasRequest: {
+      requestedAt: Date.now(),
+      type: 'promote',
+      toDeploymentId: deployment.id,
+      jobStatus: 'succeeded',
+    },
+  };
+  const calls = [];
+  const request = async (url, options) => {
+    calls.push({ path: url.pathname, method: options.method });
+    assert.equal(url.origin, 'https://api.vercel.com');
+    assert.equal(url.searchParams.get('teamId'), env.VERCEL_ORG_ID);
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.Authorization, 'Bearer fixture-secret');
+    if (options.method === 'POST') {
+      assert.equal(url.pathname, `/v10/projects/${project.id}/promote/${deployment.id}`);
+      assert.equal(options.body, '{}');
+      if (overrides.postError) throw new Error('fixture-secret');
+      return new Response(null, { status: 202 });
+    }
+    const posted = calls.some((call) => call.method === 'POST');
+    if (url.pathname === `/v9/projects/${project.id}`) {
+      const state = posted
+        ? { ...completed, ...overrides.completed }
+        : { ...project, ...overrides.project };
+      // Vercel sólo incluye el estado de promoción con rollbackInfo=true.
+      if (url.searchParams.get('rollbackInfo') !== 'true') state.lastAliasRequest = null;
+      return Response.json(state);
+    }
+    if (url.pathname.startsWith('/v13/deployments/'))
+      return Response.json({
+        ...deployment,
+        ...overrides.deployment,
+        ...(posted
+          ? {
+              aliasAssigned: true,
+              aliasError: null,
+              alias: ['production.vercel.app'],
+              ...overrides.assigned,
+            }
+          : {}),
+      });
+    if (url.pathname === `/v2/deployments/${deployment.id}/aliases`) {
+      assert(posted, 'Los aliases se verifican después de solicitar la promoción');
+      return Response.json(overrides.aliases ?? { aliases: [{ alias: 'production.vercel.app' }] });
+    }
+    assert.fail('Consulta no esperada');
+  };
+  return { source, request, calls };
+}
+
+test('Promoción usa la operación oficial con teamId y acredita job y dominio antes de éxito', async () => {
+  const f = promotionFixture();
+  assert.equal(
+    await promoteProduction(f.source, f.request, async () => {}),
+    'https://production.vercel.app',
+  );
+  assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+  assert(!f.calls.some((call) => /\/teams|\/user|\/domains/.test(call.path)));
+  assert(
+    f.calls.some(
+      (call) => call.path === '/v2/deployments/dpl_fixture/aliases' && call.method === 'GET',
+    ),
+  );
+});
+
+test('Promoción con skip-domain valida aliases actuales aunque los de creación estén vacíos', async () => {
+  const f = promotionFixture({ assigned: { alias: [] } });
+  assert.equal(
+    await promoteProduction(f.source, f.request, async () => {}),
+    'https://production.vercel.app',
+  );
+  assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+});
+
+test('Promoción espera aliases actuales sin repetir POST ni aceptar redirecciones como destino', async () => {
+  const override = { assigned: { alias: [] }, aliases: { aliases: [] } };
+  const f = promotionFixture(override);
+  let waits = 0;
+  assert.equal(
+    await promoteProduction(f.source, f.request, async () => {
+      waits++;
+      override.aliases.aliases = [
+        { alias: 'redirect.example', redirect: 'other.example' },
+        { alias: 'production.vercel.app' },
+      ];
+    }),
+    'https://production.vercel.app',
+  );
+  assert.equal(waits, 1);
+  assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+});
+
+test('La lectura de aliases falla cerrada ante HTTP rechazado o payload inválido sin filtrar secretos', async () => {
+  for (const status of [403, 404, 500]) {
+    const f = promotionFixture();
+    await assert.rejects(
+      () =>
+        promoteProduction(
+          f.source,
+          (url, options) =>
+            url.pathname.endsWith('/aliases')
+              ? new Response('fixture-secret', { status })
+              : f.request(url, options),
+          async () => {},
+        ),
+      (error) => {
+        assert(error.message.includes(`HTTP ${status}`));
+        assert(!String(error).includes('fixture-secret'));
+        return true;
+      },
+    );
+    assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+  }
+  const f = promotionFixture({
+    aliases: { aliases: [{ alias: 'https://fixture-secret/?token=fixture-secret' }] },
+  });
+  await assert.rejects(
+    () => promoteProduction(f.source, f.request, async () => {}),
+    (error) => {
+      assert.match(error.message, /campos inválidos=alias/);
+      assert(!String(error).includes('fixture-secret'));
+      return true;
+    },
+  );
+});
+
+test('La verificación posterior identifica los campos inválidos sin publicar valores de la API', async () => {
+  for (const [field, assigned] of [
+    ['aliasAssigned', { aliasAssigned: false }],
+    ['ownerId', { ownerId: 'fixture-secret' }],
+    ['meta.turnosmartMergeSha', { meta: { turnosmartMergeSha: 'fixture-secret' } }],
+  ]) {
+    const f = promotionFixture({ assigned });
+    await assert.rejects(
+      () => promoteProduction(f.source, f.request, async () => {}),
+      (error) => {
+        assert(error.message.includes(`campos inválidos=${field}.`));
+        assert.match(error.message, /fase=verificación posterior/);
+        assert(!error.message.includes('fixture-secret'));
+        return true;
+      },
+    );
+    assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+  }
+});
+
+test('Promoción espera un job pendiente sin repetir el POST y propaga rechazos HTTP', async () => {
+  const override = {
+    completed: {
+      lastAliasRequest: {
+        requestedAt: Date.now(),
+        type: 'promote',
+        toDeploymentId: 'dpl_fixture',
+        jobStatus: 'pending',
+      },
+    },
+  };
+  const f = promotionFixture(override);
+  let waits = 0;
+  assert.equal(
+    await promoteProduction(f.source, f.request, async () => {
+      waits++;
+      override.completed.lastAliasRequest.jobStatus = 'succeeded';
+    }),
+    'https://production.vercel.app',
+  );
+  assert.equal(waits, 1);
+  assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+  for (const status of [401, 403, 404, 429, 500]) {
+    const rejected = promotionFixture();
+    let posts = 0;
+    await assert.rejects(
+      () =>
+        promoteProduction(rejected.source, async (url, options) => {
+          if (options.method !== 'POST') return rejected.request(url, options);
+          posts++;
+          return new Response('fixture-secret', { status });
+        }),
+      (error) => {
+        assert.match(error.message, new RegExp(`HTTP ${status}`));
+        assert(!error.message.includes('fixture-secret'));
+        return true;
+      },
+    );
+    assert.equal(posts, 1);
+  }
+});
+
+test('La promoción rechaza Preview, otro proyecto, cuenta, SHA o estado previo inválido antes del POST', async () => {
+  for (const override of [
+    { deployment: { target: null } },
+    { deployment: { target: 'preview' } },
+    { deployment: { projectId: 'prj_other' } },
+    { deployment: { ownerId: 'team_other' } },
+    { deployment: { readyState: 'BUILDING' } },
+    { deployment: { url: 'other.vercel.app' } },
+    { deployment: { meta: { turnosmartMergeSha: 'b'.repeat(40) } } },
+    { deployment: { id: '../other' } },
+    { project: { accountId: 'team_other' } },
+    { project: { rollingRelease: { active: true } } },
+    { project: { lastAliasRequest: { requestedAt: 'invalid' } } },
+  ]) {
+    const f = promotionFixture(override);
+    await assert.rejects(() => promoteProduction(f.source, f.request, async () => {}));
+    assert(!f.calls.some((call) => call.method === 'POST'), JSON.stringify(override));
+  }
+  for (const override of [
+    { GITHUB_REF: 'refs/heads/dev' },
+    { DEPLOY_TARGET: 'preview' },
+    { GITHUB_SHA: 'head' },
+    { DEPLOYMENT_URL: 'https://fixture.vercel.app/?token=x' },
+  ]) {
+    const f = promotionFixture();
+    await assert.rejects(() => promoteProduction({ ...f.source, ...override }, f.request));
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('Aceptar la petición no acredita publicación: rechaza fallos, reemplazos, estados antiguos y dominios ausentes', async () => {
+  for (const override of [
+    ...['failed', 'skipped', 'pending', 'in-progress'].map((jobStatus) => ({
+      completed: {
+        lastAliasRequest: {
+          requestedAt: Date.now(),
+          type: 'promote',
+          toDeploymentId: 'dpl_fixture',
+          jobStatus,
+        },
+      },
+    })),
+    {
+      completed: {
+        lastAliasRequest: {
+          requestedAt: Date.now(),
+          type: 'rollback',
+          toDeploymentId: 'dpl_fixture',
+          jobStatus: 'succeeded',
+        },
+      },
+    },
+    {
+      completed: {
+        lastAliasRequest: {
+          requestedAt: Date.now(),
+          type: 'promote',
+          toDeploymentId: 'dpl_other',
+          jobStatus: 'succeeded',
+        },
+      },
+    },
+    {
+      completed: {
+        lastAliasRequest: {
+          requestedAt: 100,
+          type: 'promote',
+          toDeploymentId: 'dpl_fixture',
+          jobStatus: 'succeeded',
+        },
+      },
+    },
+    { completed: { lastAliasRequest: null } },
+    {
+      completed: {
+        lastAliasRequest: {
+          requestedAt: Date.now() - 60000,
+          type: 'promote',
+          toDeploymentId: 'dpl_fixture',
+          jobStatus: 'succeeded',
+        },
+      },
+    },
+    {
+      completed: {
+        lastAliasRequest: {
+          requestedAt: 'invalid',
+          type: 'promote',
+          toDeploymentId: 'dpl_fixture',
+          jobStatus: 'succeeded',
+        },
+      },
+    },
+    ...[
+      { aliases: [] },
+      {},
+      { aliases: null },
+      { aliases: ['production.vercel.app'] },
+      { aliases: [null] },
+      { aliases: [{ alias: 'https://other.com/?secret=x' }] },
+      { aliases: [{ alias: 'production.vercel.app', redirect: 'other.example' }] },
+    ].map((aliases) => ({ aliases })),
+    { assigned: { aliasAssigned: false } },
+    { assigned: { aliasError: { code: 'error' } } },
+    { assigned: { id: 'dpl_other' } },
+    { assigned: { target: 'preview' } },
+    { assigned: { ownerId: 'team_other' } },
+    { assigned: { meta: {} } },
+  ]) {
+    const f = promotionFixture(override);
+    await assert.rejects(() => promoteProduction(f.source, f.request, async () => {}));
+    assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
+  }
+  const f = promotionFixture({ postError: true });
+  await assert.rejects(
+    () => promoteProduction(f.source, f.request),
+    (error) => {
+      assert.match(error.message, /no se reintentó/);
+      assert(!error.message.includes('fixture-secret'));
+      return true;
+    },
+  );
+  assert.equal(f.calls.filter((call) => call.method === 'POST').length, 1);
 });
 
 test('Production manual exige main y Render Dev conserva su configuración', () => {
@@ -239,6 +533,7 @@ test('Production manual exige main y Render Dev conserva su configuración', () 
   assert.equal(ci.jobs.quality.if, undefined);
   assert.equal(ci.on.pull_request.types, undefined);
   assert(ci.concurrency['cancel-in-progress']);
+  assert.equal(render.name, 'TurnoSmart');
   assert.equal(render.branch, 'dev');
   assert.equal(render.plan, 'free');
   assert.equal(render.autoDeployTrigger, 'checksPass');
@@ -273,6 +568,7 @@ test('Production manual exige main y Render Dev conserva su configuración', () 
   );
   const script = deploy.steps.map((step) => step.run ?? '').join('\n');
   const commands = [
+    'deploy-config.mjs backend',
     'deploy-config.mjs vercel-access',
     'pull --yes',
     'deploy-config.mjs prepare',
@@ -282,13 +578,96 @@ test('Production manual exige main y Render Dev conserva su configuración', () 
     'deploy --prebuilt',
     'deploy-config.mjs published',
     'deploy-config.mjs backend',
-    'promote "$DEPLOYMENT_URL"',
+    'deploy-config.mjs promote',
   ];
   let previous = -1;
   for (const command of commands) {
-    const index = script.indexOf(command);
+    const index = script.indexOf(command, previous + 1);
     assert(index > previous, `Falta orden seguro: ${command}`);
     previous = index;
+  }
+});
+
+test('Production revalida SHA y último CI después de la cola y antes de promover', async () => {
+  const workflow = yaml.load(
+    readFileSync(join(repo, '.github/workflows/frontend-deploy.yml'), 'utf8'),
+  );
+  const job = workflow.jobs.deploy;
+  assert.deepEqual(job.permissions, { contents: 'read', actions: 'read' });
+  assert.equal(
+    job.concurrency.group,
+    "vercel-${{ inputs.target == 'azure' && 'checkpoint' || 'production' }}",
+  );
+  assert.equal(job.concurrency['cancel-in-progress'], false);
+  assert.equal(job.concurrency.queue, 'max');
+  const steps = job.steps;
+  const index = (name) => steps.findIndex((step) => step.name === name);
+  assert(
+    index('Revalidate Production candidate after queue') <
+      index('Verify Production backend before build'),
+  );
+  assert(index('Verify Production backend before build') < index('Build and verify prebuilt'));
+  assert(index('Verify Production backend before promotion') > index('Verify published bundle'));
+  assert(
+    index('Check current Production branch before promotion') >
+      index('Verify Production backend before promotion'),
+  );
+  assert(index('Check current Production branch before promotion') < index('Promote Production'));
+  for (const name of [
+    'Revalidate Production candidate after queue',
+    'Check current Production branch before promotion',
+  ]) {
+    const step = steps[index(name)];
+    assert.equal(step.if, "env.DEPLOY_TARGET == 'production'");
+    const run = new (Object.getPrototypeOf(async function () {}).constructor)(
+      'github',
+      'context',
+      'assertCurrentRevision',
+      'assertSuccessfulCi',
+      step.with.script.replace(
+        /^.*const \{ assertCurrentRevision, assertSuccessfulCi \} = await import.*\n/m,
+        '',
+      ),
+    );
+    const sha = 'a'.repeat(40);
+    const context = { sha, ref: 'refs/heads/main', repo: { owner: 'fixture', repo: 'fixture' } };
+    for (const state of ['success', 'running', 'failure', 'stale', 'missing']) {
+      const github = {
+        rest: {
+          git: {
+            getRef: async () => ({
+              data: { object: { sha: state === 'stale' ? 'b'.repeat(40) : sha } },
+            }),
+          },
+          actions: {
+            listWorkflowRuns: async (args) => {
+              assert.equal(args.head_sha, sha);
+              assert.equal(args.event, 'push');
+              assert.equal(args.workflow_id, 'ci.yml');
+              return {
+                data: {
+                  workflow_runs:
+                    state === 'missing'
+                      ? []
+                      : [
+                          {
+                            head_sha: sha,
+                            event: 'push',
+                            run_number: 1,
+                            status: state === 'running' ? 'in_progress' : 'completed',
+                            conclusion: state === 'failure' ? 'failure' : 'success',
+                          },
+                        ],
+                },
+              };
+            },
+          },
+        },
+      };
+      const check = () => run(github, context, assertCurrentRevision, assertSuccessfulCi);
+      if (state === 'success') await check();
+      else await assert.rejects(check);
+    }
   }
 });
 
@@ -360,7 +739,7 @@ test('Production sólo autoriza main explícita aunque Dev tenga CI aprobada; Az
   assert.equal(gate.env.PRODUCTION_BRANCH, '${{ vars.VERCEL_PRODUCTION_BRANCH }}');
   // El checkpoint conserva los scopes Preview existentes; no recibe el target Production.
   assert.equal(
-    workflow.jobs.deploy.environment,
+    workflow.jobs.deploy.environment.name,
     "vercel-${{ inputs.target == 'azure' && 'preview' || 'production' }}",
   );
   assert.equal(
@@ -424,6 +803,7 @@ test('Preview descarga settings y publica sin consultar Production; Production c
             GITHUB_REPOSITORY_ID: '42',
             PR_NUMBER: '',
             PR_SHA: 'fixture-sha',
+            GITHUB_SHA: 'a'.repeat(40),
             GITHUB_OUTPUT: 'output.log',
           },
           encoding: 'utf8',
@@ -466,7 +846,7 @@ test('Preview descarga settings y publica sin consultar Production; Production c
   );
 });
 
-test('Promote usa el mismo token y equipo que upload; falla si faltan o la CLI rechaza', (t) => {
+test('Promote usa el mismo token y equipo que upload; propaga errores del verificador', (t) => {
   const {
     jobs: { deploy },
   } = yaml.load(readFileSync(join(repo, '.github/workflows/frontend-deploy.yml'), 'utf8'));
@@ -502,7 +882,7 @@ test('Promote usa el mismo token y equipo que upload; falla si faltan o la CLI r
         'pipefail',
         '-c',
         `
-      npx() { printf '%s\\n' "$@" > args.log; return "$CLI_EXIT"; }
+      node() { printf '%s\\n' "$@" > args.log; [[ "$CLI_EXIT" != 0 ]] || echo https://production.vercel.app; return "$CLI_EXIT"; }
       ${promote.run}
     `,
       ],
@@ -515,6 +895,7 @@ test('Promote usa el mismo token y equipo que upload; falla si faltan o la CLI r
           VERCEL_CLI_VERSION: '65.9.0',
           DEPLOYMENT_URL: 'https://fixture.vercel.app',
           CLI_EXIT: cliExit,
+          GITHUB_OUTPUT: 'output.log',
         },
         encoding: 'utf8',
         timeout: 10000,
@@ -527,14 +908,14 @@ test('Promote usa el mismo token y equipo que upload; falla si faltan o la CLI r
       assert.match(result.stderr, /Configurar VERCEL_(ORG_ID|TOKEN)/);
     } else {
       assert.deepEqual(readFileSync(join(root, 'args.log'), 'utf8').trim().split('\n'), [
-        '--yes',
-        'vercel@65.9.0',
+        'apps/frontend/scripts/deploy-config.mjs',
         'promote',
-        'https://fixture.vercel.app',
-        '--yes',
-        '--scope=team_fixture',
-        '--token=fixture-token',
       ]);
+      if (expected === 0)
+        assert.match(
+          readFileSync(join(root, 'output.log'), 'utf8'),
+          /url=https:\/\/production.vercel.app/,
+        );
     }
   }
 });
@@ -646,6 +1027,80 @@ test('El alias es estable por PR y rechaza colisiones o revisiones obsoletas', a
   }
 });
 
+test('Docker del backend permanece dentro de Quality Checks sin repetir ni omitir controles', () => {
+  const ci = yaml.load(readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8'));
+  const quality = ci.jobs.quality;
+  const docker = quality.steps.find((step) => step.run?.includes('docker build'));
+  assert(docker, 'La imagen debe validarse en CI');
+  assert.equal(docker.if, undefined);
+  assert.equal(docker['continue-on-error'], undefined);
+  assert.equal(quality['continue-on-error'], undefined);
+  assert(!JSON.stringify(docker).includes('secrets.'));
+  assert(docker.run.includes('--file infra/render/Dockerfile'));
+  assert(docker.run.includes('--production-image'));
+  assert(docker.run.includes('--read-only'));
+  for (const name of ['Run ESLint', 'Type check', 'Unit tests', 'Build backend']) {
+    const index = quality.steps.findIndex((step) => step.name === name);
+    assert(index >= 0 && index < quality.steps.indexOf(docker));
+  }
+  const file = readFileSync(join(repo, 'infra/render/Dockerfile'), 'utf8');
+  assert(!/npm (?:test|run (?:lint|typecheck|prisma:migrate|prisma:seed))/.test(file));
+  assert(file.includes('npm ci --omit=dev'));
+  assert(file.includes('USER node'));
+  assert(file.includes('CMD ["node", "apps/backend/dist/index.js"]'));
+});
+
+test('Frontend Docker valida standalone y Trivy sin secretos ni omisiones del gate', () => {
+  const { quality } = yaml.load(readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8')).jobs;
+  const build = quality.steps.find(
+    (step) => step.name === 'Build and smoke test frontend Docker image',
+  );
+  const scan = quality.steps.find((step) => step.id === 'docker-trivy');
+  assert(build && scan);
+  assert.equal(build.if, undefined);
+  assert.equal(scan.if, undefined);
+  assert.equal(scan['continue-on-error'], undefined);
+  assert(
+    quality.steps.indexOf(build) >
+      quality.steps.findIndex((step) => step.name === 'Build frontend for CI'),
+  );
+  assert(quality.steps.indexOf(scan) > quality.steps.indexOf(build));
+  assert(build.run.includes('--network none --read-only'));
+  assert(build.run.includes('infra/frontend/check-runtime.mjs'));
+  assert(!JSON.stringify([build, scan]).includes('secrets.'));
+  assert(scan.run.includes('for component in backend frontend'));
+  assert(scan.run.includes('trivy-scan.sh'));
+  const scanner = readFileSync(join(repo, 'infra/security/trivy-scan.sh'), 'utf8');
+  assert.match(scanner, /ghcr\.io\/aquasecurity\/trivy@sha256:[0-9a-f]{64}/);
+  assert(scanner.includes('--exit-code 0'));
+  assert(scanner.includes('node "$root/infra/security/docker-gate.mjs"'));
+  assert(scanner.includes('set -euo pipefail'));
+  assert(!scanner.includes('--severity'));
+  assert(scanner.includes('--scanners vuln,secret'));
+  assert(!scanner.includes('--ignore-unfixed'));
+  assert(!scanner.includes('/var/run/docker.sock'));
+  const file = readFileSync(join(repo, 'infra/frontend/Dockerfile'), 'utf8');
+  const args = [...file.matchAll(/^ARG ([A-Z_]+)/gm)].map((match) => match[1]);
+  assert.deepEqual(args, [
+    'NODE_IMAGE',
+    'NEXT_PUBLIC_USE_AZURE',
+    'NEXT_PUBLIC_API_URL_RENDER',
+    'NEXT_PUBLIC_API_URL_AZURE',
+    'NEXT_PUBLIC_SUPABASE_URL',
+    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+  ]);
+  assert(file.includes('npm ci --include=dev'));
+  assert(file.includes('verify:public-build'));
+  assert(file.includes('/.next/standalone/'));
+  assert(file.includes('/.next/static/'));
+  assert(file.includes('USER node'));
+  assert(file.includes('CMD ["node", "start.mjs"]'));
+  const ignore = readFileSync(join(repo, 'infra/frontend/Dockerfile.dockerignore'), 'utf8');
+  assert(ignore.includes('**/.env.*'));
+  assert(ignore.includes('**/node_modules/**'));
+  assert(ignore.includes('**/.next/**'));
+});
+
 test('Preview separa codigo de la PR, secretos y definicion del workflow', () => {
   const ci = yaml.load(readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8'));
   const preview = yaml.load(
@@ -693,7 +1148,10 @@ test('Preview separa codigo de la PR, secretos y definicion del workflow', () =>
   assert(report.steps[1].with.script.includes("outcome.status === 'fallido'"));
   for (const job of [select, settings, build, deploy])
     assert.equal(checkout(job).with['persist-credentials'], false);
-  for (const job of [settings, deploy]) assert.equal(job.environment, 'vercel-preview');
+  for (const job of [settings, deploy]) assert.equal(job.environment.name, 'vercel-preview');
+  assert.equal(settings.environment.deployment, false);
+  assert.equal(deploy.environment.deployment, undefined);
+  assert.match(deploy.environment.url, /steps\.preview-alias\.outputs\.url/);
   // Los jobs con token no instalan ni ejecutan scripts npm de la PR.
   assert(!JSON.stringify(settings).includes('npm run'));
   assert(!JSON.stringify(deploy).includes('npm run'));
@@ -1023,6 +1481,24 @@ test('Production sólo promueve con backend operativo, sin redirecciones y del S
     );
   };
   await verifyProductionBackend(config, sha, success);
+  for (const version of ['b'.repeat(40), 'fixture-secret']) {
+    await assert.rejects(
+      verifyProductionBackend(config, sha, async () =>
+        Response.json({ status: 'ok', service: 'turnosmart-backend', version }),
+      ),
+      (error) => {
+        assert(error.message.includes(`candidato=${sha}`));
+        assert(
+          error.message.includes(
+            `backend=${version === 'fixture-secret' ? 'ausente o inválido' : version}`,
+          ),
+        );
+        assert(!String(error).includes('fixture-secret'));
+        assert(!Object.hasOwn(error, 'actual') || error.actual === false);
+        return true;
+      },
+    );
+  }
   for (const response of [
     { status: 'ok', service: 'turnosmart-backend', version: 'b'.repeat(40) },
     { status: 'ok', service: 'other', version: sha },
@@ -1072,7 +1548,7 @@ test('Production sólo promueve con backend operativo, sin redirecciones y del S
   assert.equal(check.if, "env.DEPLOY_TARGET == 'production'");
   assert.equal(check.env.EXPECTED_PRODUCTION_API, '${{ vars.EXPECTED_PRODUCTION_API }}');
   assert.equal(
-    workflow.jobs.deploy.environment,
+    workflow.jobs.deploy.environment.name,
     "vercel-${{ inputs.target == 'azure' && 'preview' || 'production' }}",
   );
   assert(

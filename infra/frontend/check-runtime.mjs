@@ -137,7 +137,7 @@ try {
   // Fuera del alcance de la rama, el módulo no debe quedar servido por otra vía.
   for (const path of identity.filter((path) => !built.has(path)))
     assert.equal((await fetch(`http://127.0.0.1:${port}${path}`)).status, 404, path);
-  const assets = [...html.matchAll(/(?:src|href)="([^\"]*\/_next\/static\/[^\"]+)"/g)].map(
+  const assets = [...html.matchAll(/(?:src|href)="([^"]*\/_next\/static\/[^"]+)"/g)].map(
     (match) => match[1],
   );
   assert(

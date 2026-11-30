@@ -1,8 +1,12 @@
 # Operación y demo
 
+## Plataforma vigente
+
+La entrega usa Vercel para frontend, Render para backend y Supabase para PostgreSQL/Auth/Cron, con Dev y Production separados. Azure se dejó de utilizar por costos y no es un paso de la demo ni un fallback automático. Ver [costos](costs.md), [migraciones manuales](database-migrations.md) y [publicación Production](production-release.md). Los informes fechados siguientes conservan sus resultados históricos; no certifican el estado cloud actual.
+
 ## Validación local
 
-Usar Node.js 22 y configurar Supabase según el [README raíz](../README.md). `npm run docker:dev` aplica las migraciones y carga el seed local. Para preparar un entorno manual:
+Usar Node.js 22 y configurar Supabase según el [README raíz](../README.md). `npm run docker:dev` aplica las migraciones y carga el seed local. Los comandos siguientes son para una base **local o descartable autorizada**. Para Supabase remoto usar el workflow por entorno, no este procedimiento local:
 
 ```powershell
 npm ci
@@ -55,7 +59,7 @@ Resultados de validación:
 - `npm run prisma:generate --workspace=apps/backend`, build del backend, `npm run lint` y `npm run typecheck`: aprobados. Prisma se generó con URLs locales de diagnóstico, sin conectar a una base ni ejecutar migraciones.
 - `npm test`: 216 pruebas unitarias y 18 pruebas de instalación/infra aprobadas. `npm run test:config --workspace=apps/frontend`: 52 aprobadas.
 - Playwright contra el standalone de producción en Node 22: nueve escenarios aprobados de reserva, navegación, notificaciones y acciones públicas, con respuestas HTTP simuladas. Se corrigió una medición intermitente del test móvil: ambos rectángulos se leen en una sola evaluación, conservando una condición estricta de separación.
-- `npm run format:check`: falla por 77 archivos preexistentes fuera de este parche. Los manifiestos, lockfile y ajuste del test cumplen Prettier. Este gate continúa pendiente y no se omitió ni flexibilizó.
+- En esa ejecución, `npm run format:check` falló por 77 archivos preexistentes fuera del parche. El gate se conservó; la evidencia posterior de [CI #144](https://github.com/natashacadabon/TurnoSmart/actions/runs/46190471194) ya registra formato aprobado. Revalidar el candidato final, sin presentar ese fallo histórico como estado vigente.
 
 CI y Vercel CLI 65.9.0 conservan sus workflows: Node 22 satisface sus engines y la instalación desde la raíz mantiene npm workspaces y el build de shared anterior al frontend. No se ejecutaron workflows remotos ni despliegues; la corrección del checkout no equivale a actualizar entornos publicados. Repetir las auditorías antes de publicar porque pueden aparecer avisos nuevos.
 
@@ -170,6 +174,12 @@ El ensayo aplica las nueve migraciones SQL originales a una base nueva y genera 
 
 ## FINAL-05C: barreras antes del primer merge y de la publicacion
 
+Para consultar/aplicar migraciones sin preparar variables locales, ver
+[Migraciones Prisma manuales por entorno](database-migrations.md). El workflow
+`database-migrate.yml` usa `database-dev`/`database-production`, status por defecto,
+ramas y secretos aislados, CI/SHA para Production y verificación final. No integra
+migraciones automáticas en Render ni sustituye el procedimiento de backup/rollback.
+
 Ante fallos de Preview o cleanup antes de iniciar runner, revisar las anotaciones
 del check y la combinación default branch/environment: ambos eventos privilegiados
 usan la rama predeterminada. Debe ser `dev`, autorizada en `vercel-preview`;
@@ -185,14 +195,23 @@ el lock compartido por PR, sin eliminar recursos Dev/Production o ajenos.
 
 Para diagnosticar acceso Vercel sin desplegar: con `VERCEL_TOKEN`, `VERCEL_ORG_ID`,
 `VERCEL_PROJECT_ID` y `DEPLOY_TARGET` ya inyectados de forma segura, ejecutar
-`node apps/frontend/scripts/deploy-config.mjs vercel-access`. Sólo hace GET contra
-el equipo y proyecto; Production verifica además `/v2/user`, requerido por CLI
-65.9.0. El mismo preflight se ejecuta antes del build. No imprimir el token ni
-pasarlo como argumento. Si el proyecto es accesible pero `/v2/user` devuelve 404,
-investigar la identidad/tipo de token y la compatibilidad de la CLI con Vercel;
-no asumir que `--scope` lo resuelve ni ampliar permisos automáticamente. El
+`node apps/frontend/scripts/deploy-config.mjs vercel-access`. Sólo hace GET del
+proyecto, comprobando `id` y `accountId`; no requiere listar equipos ni usuarios.
+El mismo preflight se ejecuta antes del build. No imprimir el token ni pasarlo
+como argumento. CLI 65.9.0 consulta usuario/equipo al promover incluso con scope;
+el workflow utiliza la misma operación REST de promoción con `teamId`, después
+de los controles existentes. Sólo informa éxito tras verificar el job y los
+dominios asignados al deployment Production del SHA candidato. No ampliar permisos
+automáticamente. Un POST aceptado sin confirmación queda fallido/pendiente; consultar
+Vercel antes de reintentar. El
 preflight no acredita una promoción real: al publicar siguen siendo obligatorios
 CI, backend/readiness y vigencia del SHA candidato, bundle y bypass existentes.
+
+Los jobs de settings y cleanup usan `environment.deployment: false`: mantienen
+los secretos, variables y restricciones del environment sin generar registros
+de publicación engañosos. Sólo los jobs publicadores generan deployments con URL.
+Ver [auditoría y procedimiento de estabilización](estabilizacion-cicd-2026-11-26.md)
+para la evidencia remota, servicios vigentes y pendientes externos.
 
 El primer merge incorpora codigo, no autoriza una publicacion. Conservar dev
 como default branch y un proyecto Vercel. Antes del merge, comprobar manualmente
@@ -229,7 +248,7 @@ coordinar primero esquema y backend; no puede inferirse de un merge ni del CI ve
 
 ## Recorrido de demo
 
-1. Iniciar sesión y completar onboarding.
+1. Iniciar sesión como ADMIN, crear el negocio e invitar al OWNER; aceptar la invitación desde `/onboarding`.
 2. Crear un servicio y una regla de disponibilidad.
 3. Crear un cliente.
 4. Reservar un turno futuro.
@@ -246,7 +265,7 @@ La API guarda el turno y su evento en la misma transacción PostgreSQL. También
 
 Con `EMAIL_PROVIDER=disabled` (valor por defecto) los trabajos quedan en cola. Con un proveedor activo se mantienen el polling cada cinco segundos y Supabase Cron como recuperación. Los recordatorios se calculan restando horas reales del inicio UTC. El email y la interfaz muestran el horario en la zona del negocio.
 
-En **Configuración**, OWNER y ADMIN pueden guardar las preferencias de correo y de acciones públicas. Los nuevos negocios reciben correo de reserva activado y recordatorios de 48 y 24 horas. Se permiten hasta tres anticipaciones distintas entre 2, 6, 12, 24, 48 y 72 horas. Desactivar recordatorios cancela los trabajos pendientes disponibles. Cambiar anticipaciones reconcilia las reservas futuras, conservando los envíos ya procesados. Un trabajo que el proveedor ya está procesando puede terminar su entrega.
+En **Configuración**, solo OWNER puede guardar las preferencias de correo y de acciones públicas. Los nuevos negocios reciben correo de reserva activado y recordatorios de 48 y 24 horas. Se permiten hasta tres anticipaciones distintas entre 2, 6, 12, 24, 48 y 72 horas. Desactivar recordatorios cancela los trabajos pendientes disponibles. Cambiar anticipaciones reconcilia las reservas futuras, conservando los envíos ya procesados. Un trabajo que el proveedor ya está procesando puede terminar su entrega.
 
 La confirmación, cancelación y solicitud de reprogramación por enlace tienen controles independientes. Cancelar y solicitar un cambio admiten un plazo mínimo. La configuración vigente se vuelve a comprobar al emitir, consultar y ejecutar enlaces, incluidos los emitidos antes del cambio de preferencias. El turno original sigue reservado hasta la aprobación del negocio.
 
@@ -268,7 +287,7 @@ En Configuración, la vista previa usa la misma plantilla HTML que Resend con da
 
 ### Validación en el entorno publicado
 
-- Antes de publicar el backend, aplicar las seis migraciones nuevas en su orden mediante `npm run prisma:migrate --workspace=apps/backend`, incluidas `20261125000100_configurable_reminder_kind` y después `20261125000200_notification_preferences`, y verificar que un turno confirmado de la versión anterior conserva su horario, confirmación e historial. La actualización copia las preferencias anteriores de recordatorios y confirmación. Los valores predeterminados nuevos solo se aplican a negocios nuevos.
+- Antes de publicar el backend, consultar `status` y aplicar únicamente las pendientes mediante el [workflow por entorno](database-migrations.md), respetando el orden de Prisma y el backup previo. El repositorio tiene 16 migraciones; ese conteo no demuestra cuáles están aplicadas en cloud. Verificar que un turno confirmado anterior conserve horario, confirmación e historial. Las migraciones de preferencias conservan valores anteriores; los predeterminados nuevos sólo se aplican a negocios nuevos.
 - Reservar con un destinatario de prueba. Abrir el enlace de alta, confirmar asistencia y revisar el estado, el historial y el correo de confirmación.
 - Solicitar un cambio con un slot propuesto. Comprobar que la agenda conserva el turno original hasta la aprobación, que el correo muestra el nuevo horario y que los enlaces anteriores dejan de servir. Repetir con un rechazo y comprobar que se mantiene la reserva.
 - Con la agenda del personal abierta, cancelar desde el enlace del cliente y enviar una solicitud de reprogramación de otro turno. Comprobar actualización automática, contador y toast sin recargar. Verificar que no se repite el toast en las consultas siguientes, que el aviso sigue sin leer y que la solicitud conserva su horario original. Repetir al volver a una pestaña que estaba oculta.

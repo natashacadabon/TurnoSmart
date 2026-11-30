@@ -2,6 +2,12 @@
 
 Ejecutar los comandos desde la raíz con Node.js 22 y las dependencias instaladas.
 
+## Lectura de la evidencia
+
+Los resultados fechados siguientes son históricos, no una ejecución de la suite del candidato actual. El [CI #144 de Dev](https://github.com/natashacadabon/TurnoSmart/actions/runs/46190471194) aprobó instalación, formato, lint, tipos, unitarias/configuración y builds en `50f3ac9`; por eso el bloqueo antiguo de formato no se lista como fallo vigente. El CI de cada nuevo merge se debe revisar por su SHA. CI no ejecuta automáticamente PostgreSQL/Playwright ni certifica recepción de correos o el entorno publicado.
+
+Las pruebas de compatibilidad del selector Azure siguen existiendo, pero Azure está fuera de la entrega por costos. Ejecutarlas con fixtures no implica usar ese proveedor. El recorrido real `final-05e-real-flow.spec.ts` requiere credenciales explícitas y puede omitirse si faltan; sus fallbacks de onboarding, y los de `critical-flow.spec.ts`, deben alinearse con aceptación de token OWNER antes de usarlos para acreditar ese camino.
+
 | Suite                     | Alcance                                                                                                                                        | Comando                                         |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | Unitarias                 | Instalación de hooks, backups con wrappers PowerShell, scripts Docker y backend con dobles. Requiere pwsh 7.4+.                                | `npm test`                                      |
@@ -88,6 +94,6 @@ Resultados de esta revisión:
 - `npm run test:backup:integration`: **8 aprobadas** en contenedores PostgreSQL 16 nuevos, con datos sintéticos, sin destinos remotos ni restauración sobre bases existentes. En esta repetición: backup **10,011 s**, recuperación total PowerShell **22,781 s** y motor verificado **17,331 s**. Son tiempos observados bajo carga local, no un SLA/RTO de producción.
 - Workflows: YAML y selección de Node 22 verificados; prerrequisitos PowerShell ejecutados localmente. El comando del gate aprueba `success` y rechaza `failure`, `cancelled` y `skipped`. CI exige matriz Windows/Linux/macOS y condiciona `Quality Checks` al éxito completo. No se ejecutó GitHub Actions remoto ni se acreditan ejecuciones locales en Linux/macOS.
 
-Los resultados del ensayo PostgreSQL previo y sus tiempos permanecen arriba como evidencia histórica; no se reinterpretan como resultados de producción o recuperación integral de Supabase. El gate global de formato continúa pendiente para aprobar el candidato final.
+Los resultados del ensayo PostgreSQL previo y sus tiempos permanecen arriba como evidencia histórica; no se reinterpretan como resultados de producción o recuperación integral de Supabase. El formato ya fue aprobado en CI posterior; la aceptación final exige repetir los controles del SHA candidato.
 
 Tras revertir H01 por pedido del usuario, se ejecutaron con Node 22.23.4 las **16 pruebas de backup unificadas** y las **52 de configuración frontend**: todas aprobadas. La suite unificada conserva los 14 casos originales y las regresiones de H02/H03.

@@ -1,5 +1,7 @@
 # Frontend en Vercel Hobby
 
+La entrega vigente usa Vercel + Render + Supabase con Dev y Production separados. Azure se dejó de utilizar por costos; las opciones legacy conservadas en código no forman parte de la publicación actual. Ver [decisión y costos](../../docs/costs.md) y [secuencia de Production](../../docs/production-release.md).
+
 ## Elegibilidad y alcance
 
 Segun [Hobby](https://vercel.com/docs/plans/hobby) y las
@@ -66,19 +68,23 @@ y Supabase Dev. Production usa exclusivamente el backend y Supabase de Productio
 Si solo existe el servicio demo, reservarlo para Dev y dejar pendiente la
 publicacion de Production hasta contar con un entorno separado.
 
-| Variable                      | Valor                                                                               |
-| ----------------------------- | ----------------------------------------------------------------------------------- |
-| NEXT_PUBLIC_USE_AZURE         | false u omitida en ambos entornos. Azure se selecciona en el dispatch de checkpoint |
-| NEXT_PUBLIC_API_URL_RENDER    | Origen HTTPS de Render, sin /api, query ni credenciales                             |
-| NEXT_PUBLIC_API_URL_AZURE     | Origen HTTPS de Azure, tambien obligatorio aunque este apagado                      |
-| NEXT_PUBLIC_SUPABASE_URL      | Origen HTTPS del mismo proyecto Supabase que utiliza el backend                     |
-| NEXT_PUBLIC_SUPABASE_ANON_KEY | Publishable sb_publishable_* o JWT legacy con role anon de ese proyecto             |
+| Variable                      | Valor                                                                                                                                           |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| NEXT_PUBLIC_USE_AZURE         | `false` en ambos entornos; el selector Azure queda como compatibilidad histórica                                                                |
+| NEXT_PUBLIC_API_URL_RENDER    | Origen HTTPS de Render, sin /api, query ni credenciales                                                                                         |
+| NEXT_PUBLIC_API_URL_AZURE     | Campo legacy aún requerido por el contrato de build; con el selector en false puede repetir el origen Render del mismo entorno, sin crear Azure |
+| NEXT_PUBLIC_SUPABASE_URL      | Origen HTTPS del mismo proyecto Supabase que utiliza el backend                                                                                 |
+| NEXT_PUBLIC_SUPABASE_ANON_KEY | Publishable sb_publishable_* o JWT legacy con role anon de ese proyecto                                                                         |
 
 Todo NEXT_PUBLIC_* queda visible en el navegador. **Nunca** configurar service_role,
 sb_secret_*, DATABASE_URL, DIRECT_URL, claves Gemini o credenciales Azure en este
 proyecto, ni siquiera como variables privadas. No copiar .env del backend.
 La [clave publica](https://supabase.com/docs/guides/api/api-keys) no reemplaza RLS,
 validacion de tokens ni aislamiento del backend.
+
+El nombre legacy no obliga a mantener un servicio Azure activo. En Preview,
+ningún origen configurado puede apuntar a Production, incluido este campo inactivo.
+No quitar variables ni validaciones del build como parte de la decisión documental.
 
 prebuild usa el cargador de entorno de Next con su precedencia y falla ante
 variables ausentes, URLs locales/no HTTPS/no origen o claves privilegiadas. El
@@ -105,7 +111,7 @@ de Auth. El login por password no necesita redirectTo. Registrar el valor anteri
 para restaurarlo al terminar si el proyecto se comparte. Evitar wildcards amplios
 en produccion. [Referencia redirects](https://supabase.com/docs/guides/auth/redirect-urls).
 
-En cada backend existente que vaya a usarse (Render/Azure), CORS_ORIGIN debe contener el **origen exacto** del
+En cada backend Render del entorno correspondiente, CORS_ORIGIN debe contener el **origen exacto** del
 frontend (ej. https://turnosmart-demo.vercel.app), sin slash final ni rutas; varios
 origenes se separan por coma. No usar * ni *.vercel.app. Authorization/Content-Type
 y OPTIONS ya estan admitidos; no hacen falta cookies cross-site ni credentials.
@@ -174,7 +180,7 @@ no requiere cambiar la rama predeterminada a `main`.
 2. En GitHub crear los environments `vercel-production` y `vercel-preview`.
    Restringir Production a `main`. Para Preview
    permitir `dev`, que debe seguir siendo la rama predeterminada y la utilizada
-   por el checkpoint Azure. `workflow_run` y `pull_request_target` usan la referencia
+   por el dispatch legacy Azure, hoy fuera de alcance. `workflow_run` y `pull_request_target` usan la referencia
    de la rama predeterminada: `feat/**` y `refs/pull/**/merge` no reemplazan esa
    autorización. El preflight falla antes de pedir el environment si la referencia
    confiable no es `refs/heads/dev`. No habilitar todas las ramas para evitar el rechazo.
@@ -197,13 +203,14 @@ no requiere cambiar la rama predeterminada a `main`.
    del proyecto existente, iguales para ambos scopes. Los valores
    `NEXT_PUBLIC_*` se mantienen en Vercel, no se duplican en GitHub.
    `VERCEL_ORG_ID` debe ser el ID `team_...` de `natcads-projects`, no el slug ni
-   un usuario personal. CLI 65.9.0 admite ID o slug en `--scope`; `promote` usa
-   el ID existente. `pull` y `deploy` conservan su resolución por organización y
-   proyecto; aliases y cleanup ya usan `teamId`. No hace falta otra variable.
-   El preflight `vercel-access` comprueba por GET el proyecto, su `accountId` y
-   el equipo. En Production exige también `/v2/user`, consultado por la CLI
-   incluso con scope explícito. Un 404 de identidad falla antes del upload:
-   el scope no repara por sí solo una identidad incompatible. Preflight, pull,
+   un usuario personal. CLI 65.9.0 admite ID o slug en `--scope`, pero su
+   promoción consulta usuario y equipo incluso con scope explícito. El helper
+   `promote` usa la misma operación REST de esa CLI, con `teamId` explícito;
+   no exige permisos globales de usuario/equipo. `pull` y `deploy` conservan su
+   resolución por organización/proyecto; aliases y cleanup ya usan `teamId`.
+   No hace falta otra variable. El preflight `vercel-access` sólo lee el
+   proyecto y verifica `id` y `accountId`. No consulta `/teams` ni `/user`:
+   pueden rechazar un token que sí accede al proyecto. Preflight, pull,
    upload y promote reciben el mismo secret del mismo environment.
    La lectura no demuestra permiso de promoción. No ampliar permisos ni cambiar
    de CLI sin diagnosticar. No registrar respuestas de cuenta ni credenciales.
@@ -228,22 +235,29 @@ no requiere cambiar la rama predeterminada a `main`.
    Un workflow verde con `Preview: omitido` no demuestra una publicación.
    Las reglas y secretos de environments requieren un plan compatible con la
    visibilidad del repo. Ver [GitHub Environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
-4. Confirmar que el proyecto existente ya tiene un deployment Production READY.
+4. Para el primer Production, usar el dispatch controlado; no crear otro proyecto
+   ni promover un Preview. Los Previews usan `--environment=preview` explícito.
    El dispatch de Production exige `main` y `VERCEL_PRODUCTION_BRANCH=main`
    como **variable de repositorio** en GitHub → Settings → Secrets and variables
    → Actions → Variables. No definirla solo en `vercel-production`: el job
    `preflight` no esta asociado a un environment. Si falta, esta vacia, contiene
    otro valor o la ref no es `refs/heads/main`, se bloquea antes del deploy,
    aunque Dev tenga CI aprobada. No hay fallback a `dev`.
-   El checkpoint Azure permanece separado como Preview desde `dev` y no
-   requiere esa variable Production. Alinear Vercel y restringir el environment
+   El camino legacy de checkpoint Azure sigue limitado a Preview desde `dev`,
+   pero está fuera del uso vigente por costos. Alinear Vercel y restringir el environment
    Production de GitHub a `main`. El dispatch requiere CI de push exitosa
-   para el SHA exacto. Antes de promover, consulta `/health` y `/ready` de la API
+   para el SHA exacto. Después de la cola se revalidan rama y último CI; antes del
+   build/upload y de promover se consultan `/health` y `/ready` de la API
    Production esperada sin seguir redirects; exige servicio correcto, SHA completo
    igual al candidato y estado ready. Un fallo, timeout o SHA anterior bloquea
    la promocion. El health tiene hasta 90 s para un cold start y ready hasta 15 s.
-   Despues vuelve a comprobar la rama vigente. Si falta el deployment inicial, aplicar primero esa
-   configuracion y hacer el bootstrap manual desde `main`.
+   Después vuelve a comprobar la rama vigente y último CI. La cola Production no
+   cancela ejecuciones y no coordina las migraciones ni Render: seguir la ventana
+   exclusiva del runbook. La promoción comprueba equipo,
+   proyecto, target Production, estado READY y metadata del SHA del artefacto;
+   espera el job de promoción exitoso y los dominios asignados. Un HTTP 202 no
+   acredita publicación. No se reintenta el POST automáticamente: un timeout
+   exige consultar el estado antes de iniciar otra ejecución.
 5. Habilitar `VERCEL_CD_ENABLED=true` como variable del repositorio. Para
    validar el cambio, comprobar una PR interna en borrador, una externa,
    un cambio solo backend y dos pushes consecutivos a la misma PR. Revisar
@@ -267,13 +281,14 @@ Checks ya valido el merge.
 mantiene los valores publicos, descarta el resto del cache y usa los comandos
 versionados de Node 22/workspaces. La CLI instala y compila una vez; `--prebuilt`
 sube ese artefacto. Production se sube con `--skip-domain`, se verifica /login y
-los hashes del JavaScript servido, y solo entonces se promueve. Preview exige
-una Production lista para evitar la promocion implicita del primer despliegue.
+los hashes del JavaScript servido, y solo entonces se promueve. Preview fija
+su environment explícitamente, sin depender de que exista Production.
 
-Para un checkpoint con la API Azure ya disponible, usar el mismo dispatch
-desde `dev` con `target=azure` e ingresar ambas URLs HTTPS. El build usa una
-Preview con esas URLs y el Supabase del scope Preview. `frontend_target=azure`
-sigue bloqueado. Los recursos de Azure se administran con el procedimiento B07.
+El dispatch conserva `target=azure` por compatibilidad histórica y lo limita a
+Preview desde `dev`; `frontend_target=azure` sigue bloqueado. **No usarlo en la
+entrega vigente.** Seleccionar `target=render`, `frontend_target=vercel`, rama
+`main`, confirmar Hobby si corresponde y dejar vacías las URLs de checkpoint.
+No se eliminaron opciones ni se cambió el workflow por abandonar Azure.
 
 Para pausar la publicacion automatica en Vercel, desactivar
 `VERCEL_CD_ENABLED` y cancelar los runs en curso. Si se necesita
@@ -307,10 +322,10 @@ El Dockerfile usa Node 22 Linux, allowlist sin .env y URLs/clave ficticias. Comp
 shared/Next, prueba configuracion y verifica el bundle sin tocar el dev server.
 Playwright usa Chrome instalado (E2E_BROWSER_CHANNEL=msedge como alternativa),
 intercepta Auth/API y bloquea requests externos inesperados. Prueba que cambiar la
-seleccion en runtime no altera el build. Para probar Azure, construir con
-`--build-arg USE_AZURE=true` y ejecutar Playwright con
-`E2E_API_URL=https://turnosmart-api.azurewebsites.net`. Ambos modos comprueban
-que una falla no dispara fallback. Cambiar el flag en Vercel requiere reconstruir. No reemplaza el E2E real con Supabase/cuenta
+seleccion en runtime no altera el build. Los escenarios del selector Azure son
+pruebas de compatibilidad legacy con respuestas interceptadas: no acreditan ni
+requieren un Azure operativo. Se conservan para comprobar que una falla no dispara
+fallback. Cambiar el flag en Vercel requiere reconstruir. No reemplaza el E2E real con Supabase/cuenta
 provisionada (`test:e2e`), que queda para la ventana con configuracion real.
 
 ## Alternativa: Vercel Container Runtime (beta)
@@ -333,7 +348,8 @@ Quitar .vercel/ local solo si ya no se usara ese vinculo; confirmar que las URLs
 de demo dejan de servir. Registrar uso/cuotas y cierre en docs/costs.md.
 Hobby no habilita gasto pago automatico; si no alcanza o deja de ser elegible,
 detener la demo y revisar alternativas con el equipo. La limpieza del backend
-Azure sigue el procedimiento B07, por separado.
+Azure queda archivado en B07; la revisión de recursos/costos que pudieran quedar en
+una cuenta requiere inventario y autorización separados. Esta guía no acredita su eliminación.
 
 ## Diagnóstico de artefactos Preview
 

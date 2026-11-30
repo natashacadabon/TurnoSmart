@@ -1,11 +1,9 @@
 'use client';
 
-import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
 import CalendarMonthRoundedIcon from '@mui/icons-material/CalendarMonthRounded';
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded';
 import LoginRoundedIcon from '@mui/icons-material/LoginRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
-import QueryStatsRoundedIcon from '@mui/icons-material/QueryStatsRounded';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
 import { Box, Button, Chip, Stack, Typography } from '@mui/material';
@@ -22,12 +20,10 @@ const NAV = [
   { href: '/', label: 'Agenda', icon: <CalendarMonthRoundedIcon fontSize="small" /> },
   { href: '/services', label: 'Servicios', icon: <StorefrontRoundedIcon fontSize="small" /> },
   { href: '/customers', label: 'Clientes', icon: <GroupsRoundedIcon fontSize="small" /> },
-  { href: '/#riesgo', label: 'Predicciones IA', icon: <AutoAwesomeRoundedIcon fontSize="small" /> },
-  { href: '/#reportes', label: 'Reportes', icon: <QueryStatsRoundedIcon fontSize="small" /> },
   { href: '/settings', label: 'Configuración', icon: <SettingsRoundedIcon fontSize="small" /> },
 ];
 
-const ROLE_LABEL: Record<Role, string> = { OWNER: 'Dueño/a', ADMIN: 'Admin', STAFF: 'Staff' };
+const ROLE_LABEL: Record<Role, string> = { OWNER: 'Dueño/a', ADMIN: 'Admin' };
 
 function isActive(href: string, pathname: string): boolean {
   if (href.includes('#')) return false;

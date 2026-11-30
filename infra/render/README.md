@@ -72,6 +72,10 @@ Un Web Service nativo Node 22 desde GitHub, con Supabase Cloud existente. Sin
 Render Postgres, discos, frontend ni servicios pagos.
 `render.yaml` en la raiz documenta el servicio; crear/sincronizar un Blueprint
 inicia el primer deploy, por lo que no hacerlo hasta autorizar la ventana.
+El servicio Dev existente se llama `TurnoSmart` y publica en
+`https://turnosmart.onrender.com`. El manifiesto no referencia el servicio antiguo.
+Antes de sincronizar un Blueprint, comprobar su asociación al servicio existente:
+el cambio de nombre declarativo no mueve ni elimina servicios remotos.
 
 ## Valores exactos en Render
 
@@ -104,7 +108,7 @@ y [filtros](https://render.com/docs/monorepo-support#setting-build-filters).
 
 Este servicio es Dev compartido. Confirmar que DATABASE_URL, SUPABASE_URL y
 SUPABASE_ANON_KEY sean del entorno Dev antes de habilitar Previews en Vercel.
-Production, si ya existe, requiere un servicio y una base separados.
+Production usa `turnosmart-backend-prod` en `https://turnosmart-backend-prod.onrender.com`, con rama `main` y Supabase Production separados de Dev. Seguir el [runbook de Production](../../docs/production-release.md): Auto-Deploy Off durante la ventana, backup/migraciones y deploy del SHA exacto antes del frontend. El manifiesto `render.yaml` describe sólo Dev, no el servicio Production.
 Para pausar CD, elegir Auto-Deploy Off y desactivar cualquier automatizacion
 externa que llame al servicio. Si se revierte un deploy desde Render, revisar
 el estado de Auto-Deploy antes de reactivarlo.
@@ -169,10 +173,7 @@ proyectos iguales, DSN cruzadas o parametros que redirijan la conexion bloquean
 el arranque. `/health.version` prioriza el SHA real de Render sobre RELEASE_SHA.
 No cambiar estas variables automaticas ni copiar secretos entre servicios.
 
-Fuera de Render, para Cloud se exige `DEPLOY_TARGET=preview` o `production`,
-ademas de las mismas dos URLs esperadas. Esto incluye el backend Azure del
-checkpoint: configurar esas App Settings con target preview antes de iniciarlo.
-El camino Docker/loopback sigue funcionando sin configuracion cloud.
+Fuera de Render, el validador de compatibilidad Cloud exige `DEPLOY_TARGET=preview` o `production`, además de las mismas dos URLs esperadas. Azure queda fuera de la operación vigente por costos; conservar ese contrato no implica usar otro hosting. Docker/loopback sigue funcionando sin configuración cloud.
 
 Antes de publicar una versión que cambie el esquema, aplicar las migraciones desde un entorno con `DIRECT_URL` que apunte a la base del servicio. El Blueprint configura el build y el proceso de la API. El procesador de correo se activa desde Environment con la configuración de [notificaciones](../../docs/operations.md#notificaciones-de-turnos). Para envíos durante la suspensión de Render, el cron necesita el origen HTTPS de este servicio y el secreto compartido en Supabase Vault.
 

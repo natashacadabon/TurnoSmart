@@ -155,7 +155,11 @@ test('Preview en contenedor: build sin secretos, Trivy y push solo en deploy con
     'pull-requests': 'read',
     actions: 'read',
   });
-  assert.equal(deploy.environment, 'vercel-preview');
+  assert.equal(deploy.environment.name, 'vercel-preview');
+  assert.equal(
+    deploy.environment.url,
+    '${{ steps.preview-alias.outputs.url || steps.revision.outputs.existing || steps.upload.outputs.url }}',
+  );
   assert.equal(
     deploy.concurrency.group,
     "vercel-preview-mutation-${{ needs.select.outputs.pr || 'dev' }}",
@@ -188,10 +192,17 @@ test('Production en contenedor conserva verificacion publicada, backend y promot
   assert(!Object.hasOwn(scan.env, 'VERCEL_TOKEN'));
   assert.equal(steps[at('image')].env.IMAGE_TAG, '${{ github.sha }}');
   assert.match(steps[at('Verify published bundle')].env.PUBLISHED_STATIC_DIR, /container-static/);
-  assert.deepEqual(manual.jobs.deploy.permissions, { contents: 'read' });
+  assert.deepEqual(manual.jobs.deploy.permissions, { contents: 'read', actions: 'read' });
+  for (const name of [
+    'Revalidate Production candidate after queue',
+    'Verify Production backend before build',
+  ]) {
+    assert(at(name) >= 0 && at(name) < at('image-build'), `Falta el control previo: ${name}`);
+  }
   assert.deepEqual(manual.jobs.deploy.concurrency, {
     group: "vercel-${{ inputs.target == 'azure' && 'checkpoint' || 'production' }}",
     'cancel-in-progress': false,
+    queue: 'max',
   });
 });
 
@@ -225,6 +236,7 @@ test('Upload en contenedor despliega el contexto verificado, sin --prebuilt ni c
             VERCEL_PROJECT_ID: 'prj_fixture',
             VERCEL_CLI_VERSION: '65.9.0',
             GITHUB_REPOSITORY_ID: '42',
+            GITHUB_SHA: 'b'.repeat(40),
             PR_NUMBER: '7',
             PR_SHA: 'b'.repeat(40),
             GITHUB_OUTPUT: join(root, 'output.log'),
@@ -248,8 +260,10 @@ test('Upload en contenedor despliega el contexto verificado, sin --prebuilt ni c
     assert.match(args, /deploy --archive=tgz --meta turnosmartRuntime=container --yes/);
     assert(!args.includes('--prebuilt'));
     assert.match(args, /--token=fixture-token/);
-    if (environment === 'production') assert.match(args, /--prod --skip-domain/);
-    else {
+    if (environment === 'production') {
+      assert.match(args, /--prod --skip-domain/);
+      assert.match(args, new RegExp(`turnosmartMergeSha=${'b'.repeat(40)}`));
+    } else {
       assert.match(args, /--environment=preview/);
       assert.match(args, /turnosmartPullRequest=42-7/);
       assert.match(args, new RegExp(`turnosmartMergeSha=${'b'.repeat(40)}`));

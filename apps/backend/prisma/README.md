@@ -6,15 +6,25 @@ Se conserva el comando del workspace, desde la raiz Git:
 npm run prisma:seed --workspace=@turnosmart/backend
 ```
 
-No se ejecuta automaticamente durante Docker startup, arranque de la API o
-migraciones. No aplica migraciones, no borra registros y no modifica archivos
+`npm run docker:dev` prepara Prisma, aplica migraciones locales y ejecuta este seed
+antes de arrancar las apps. El arranque de la API y las migraciones remotas no lo ejecutan.
+El seed no aplica migraciones, no borra registros y no modifica archivos
 `.env` reales. Las migraciones existentes y Prisma Client deben estar preparados.
 El seed carga `apps/backend/.env` sin sobrescribir las variables de la terminal.
 
 ## Supabase local
 
-Hace falta Supabase local con Auth y PostgreSQL disponibles. Compose de las apps
-no lo provee por si solo. `DATABASE_URL`, `SUPABASE_URL` y `DIRECT_URL`, si esta
+El Compose actual (`infra/docker/compose.dev.yml`) incluye PostgreSQL, Auth y Mailpit.
+Para usarlo, ejecutar `npm run docker:dev` desde la raíz sin configurar conexiones Cloud.
+En volúmenes del seed anterior, `admin@turnosmart.test` podía ser OWNER del primer negocio demo.
+Sólo en el Docker local validado se adapta ese perfil a ADMIN global, si coinciden el UUID de
+Auth marcado `turnosmart-development-seed`, email, rol/nombre antiguos y negocio demo reservado.
+La transición es transaccional: conserva UUID, contraseña, estado activo y datos del negocio;
+crea/reutiliza `owner@turnosmart.test` como OWNER separado. No se modifica Auth ni se resetea
+el volumen. Otros conflictos siguen abortando; no usar `docker:reset` para resolverlos.
+
+Para una instalación local independiente también hacen falta Auth y PostgreSQL disponibles.
+`DATABASE_URL`, `SUPABASE_URL` y `DIRECT_URL`, si esta
 ultima se define, deben ser locales: localhost, 127.0.0.1 o ::1. Este flujo no
 requiere habilitacion remota ni confirmacion de Project Ref.
 
@@ -104,15 +114,15 @@ no prueba la validez de una credencial.
 
 ## Cuenta, datos e idempotencia
 
-La cuenta es **admin@turnosmart.test**, rol **OWNER** de Demo TurnoSmart 1.
+La cuenta es **admin@turnosmart.test**, rol **ADMIN global**, sin negocio asociado.
 Se crea con Supabase Auth Admin y email confirmado, sin SQL sobre auth.users.
 La password es la elegida en `SEED_ADMIN_PASSWORD`, minimo 10 caracteres: guardar
 ese valor en un gestor. Si la cuenta ya existe, se reutiliza **sin cambiar la
 password**; para comprobar login se debe ingresar la original.
 
-Las otras cuentas tienen roles OWNER/ADMIN/STAFF y passwords nuevas aleatorias
+Las otras cuentas tienen rol OWNER y passwords nuevas aleatorias.
 que no se publican. Si ya existen tampoco se cambian sus credenciales. El seed
-verifica `signInWithPassword`, el token con `getUser` y el perfil OWNER. Frontend
+verifica `signInWithPassword`, el token con `getUser` y el perfil ADMIN global. Frontend
 y backend deben apuntar al mismo proyecto para usar http://localhost:3000/login.
 Verificar en la respuesta de `GET /api/me` que `onboarded` sea true y
 `profile.role` OWNER; no copiar ni publicar el header Authorization.

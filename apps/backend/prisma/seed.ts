@@ -2,8 +2,19 @@ import { PrismaClient } from '@prisma/client';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import { fileURLToPath } from 'node:url';
-import { buildSeedData, SEED_ADMIN_EMAIL, validateSeedData } from './seed-data.js';
-import { ensureSeedUsers, readSeedConfig, SeedError, verifyAdminLogin } from './seed-auth.js';
+import {
+  buildSeedData,
+  SEED_ADMIN_EMAIL,
+  SEED_OWNER_EMAIL,
+  validateSeedData,
+} from './seed-data.js';
+import {
+  ensureSeedUsers,
+  findSeedUser,
+  readSeedConfig,
+  SeedError,
+  verifyAdminLogin,
+} from './seed-auth.js';
 import { seedDomain } from './seed-runner.js';
 import { checkSeedSchema } from './seed-checks.js';
 import { seedStep, reportSeedFailure, withSeedCleanup } from './seed-diagnostics.js';
@@ -59,7 +70,16 @@ async function main() {
         fixtures.accounts.filter((a) => a.email !== SEED_ADMIN_EMAIL),
         env.password,
       );
-      const counts = await seedDomain(prisma, fixtures, [...admin, ...owners]);
+      // Sólo el Compose validado puede adaptar la cuenta demo creada por el seed anterior.
+      const legacyAdmin = env.dockerLocal
+        ? await findSeedUser(adminClient.auth.admin, SEED_ADMIN_EMAIL)
+        : null;
+      const counts = await seedDomain(prisma, fixtures, [...admin, ...owners], {
+        ...(legacyAdmin?.id === admin[0]!.id &&
+          legacyAdmin.user_metadata?.source === 'turnosmart-development-seed' && {
+            legacyLocalAdminId: legacyAdmin.id,
+          }),
+      });
       await seedStep('profiles', async () => {
         const profile = await prisma.profile.findUnique({ where: { id: admin[0]!.id } });
         if (profile?.role !== 'ADMIN' || profile.businessId !== null)
@@ -67,6 +87,7 @@ async function main() {
       });
       console.info('Seed completado. Login Auth y perfil ADMIN global verificados.');
       console.info(`ADMIN global: ${SEED_ADMIN_EMAIL}`);
+      console.info(`OWNER del negocio demo: ${SEED_OWNER_EMAIL}`);
       console.info(JSON.stringify(counts));
     },
     () => prisma.$disconnect(),

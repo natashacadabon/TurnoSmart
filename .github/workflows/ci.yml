@@ -78,6 +78,12 @@ jobs:
       - name: Build backend
         run: npm run build --workspace=apps/backend
 
+      # Comprueba el artefacto desplegable; no repite lint, typecheck ni tests.
+      - name: Build and smoke test backend Docker image
+        run: |
+          docker build --file infra/render/Dockerfile --tag turnosmart-backend:ci .
+          docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=16m --mount type=bind,source="${{ github.workspace }}/infra/render/check-runtime.mjs",target=/checks/check-runtime.mjs,readonly --entrypoint node turnosmart-backend:ci /checks/check-runtime.mjs --production-image
+
       - name: Build frontend for CI
         run: npm run build --workspace=apps/frontend
         env:
@@ -86,3 +92,28 @@ jobs:
           NEXT_PUBLIC_API_URL_AZURE: https://turnosmart-azure.invalid
           NEXT_PUBLIC_SUPABASE_URL: https://supabase.invalid
           NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_ci_build_only
+
+      - name: Build and smoke test frontend Docker image
+        run: |
+          docker build --file infra/frontend/Dockerfile --tag turnosmart-frontend:ci --build-arg NEXT_PUBLIC_API_URL_RENDER=https://api.docker.invalid --build-arg NEXT_PUBLIC_API_URL_AZURE=https://azure.docker.invalid --build-arg NEXT_PUBLIC_SUPABASE_URL=https://auth.docker.invalid --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_docker_fixture .
+          docker run --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=64m --mount type=bind,source="${{ github.workspace }}/infra/frontend/check-runtime.mjs",target=/checks/check-runtime.mjs,readonly --entrypoint node turnosmart-frontend:ci /checks/check-runtime.mjs
+
+      - name: Scan production Docker images with Trivy
+        id: docker-trivy
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-security"
+          failed=0
+          for component in backend frontend; do
+            docker save --output "$RUNNER_TEMP/docker-security/$component.tar" "turnosmart-$component:ci"
+            if ! bash infra/security/trivy-scan.sh "$RUNNER_TEMP/docker-security/$component.tar" "$component" "$RUNNER_TEMP/docker-security"; then failed=1; fi
+          done
+          exit "$failed"
+
+      - name: Upload sanitized Docker security reports
+        if: ${{ !cancelled() && steps.docker-trivy.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-security
+          path: ${{ runner.temp }}/docker-security/*.sanitized.json
+          if-no-files-found: warn
+          retention-days: 3
