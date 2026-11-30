@@ -24,7 +24,7 @@ npm run dev:frontend
 npm run test:config --workspace=apps/frontend
 ```
 
-El frontend escucha en `http://localhost:3000` por defecto. En desarrollo consume `http://localhost:4000`. El entorno Docker puede ajustar este origen con `NEXT_PUBLIC_API_URL`. En un build publicado, Next.js incorpora al bundle los valores `NEXT_PUBLIC_*`. Se requieren los dos orígenes HTTPS de API y `NEXT_PUBLIC_USE_AZURE` selecciona Azure cuando vale `true`. Consultar la [guía de Vercel](../../infra/vercel/README.md) para Preview y Production y la [guía de pruebas](../../tests/README.md) para Playwright.
+El frontend escucha en `http://localhost:3000` por defecto. En desarrollo consume `http://localhost:4000`. El entorno Docker puede ajustar este origen con `NEXT_PUBLIC_API_URL`. En un build publicado, Next.js incorpora al bundle los valores `NEXT_PUBLIC_*`. El destino vigente es Vercel con API Render: mantener `NEXT_PUBLIC_USE_AZURE=false`. Azure se dejó de utilizar por costos, aunque el contrato de build conserva ambos orígenes HTTPS; el campo inactivo puede usar el Render del mismo entorno. No requiere crear un servicio Azure. Consultar [Vercel](../../infra/vercel/README.md), [costos](../../docs/costs.md) y [pruebas](../../tests/README.md).
 
 Los archivos bajo `src/app/(app)/` usan la sesión del personal. Las pantallas llaman a la API desde `src/lib/api.ts` y muestran los horarios en la zona del negocio. `src/app/turno/gestionar` queda fuera del layout autenticado.
 
@@ -41,4 +41,4 @@ Los archivos bajo `src/app/(app)/` usan la sesión del personal. Las pantallas l
 
 ## Pendientes
 
-El [backlog](../../docs/backlog.md) reúne el trabajo pendiente, incluidos el recorrido publicado de los enlaces, la cobertura de navegador con API real y las funcionalidades de cuenta fuera del flujo actual.
+El [backlog](../../docs/backlog.md) reúne el trabajo pendiente, incluido el recorrido publicado de los enlaces y la cobertura de navegador con API real. Registro para invitados, verificación y recuperación ya están implementados; su validación cloud es independiente.

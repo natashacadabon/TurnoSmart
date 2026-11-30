@@ -2,6 +2,8 @@
 
 Las entradas registran las decisiones y el estado de su fecha. Consultar el [README](README.md) y el [backlog](docs/backlog.md) para el estado vigente.
 
+La infraestructura vigente y el retiro de Azure por costos se registran en la [decisión del 29/11/2026](#2026-11-29---retiro-de-azure-del-alcance-operativo-por-costos). Las propuestas Azure anteriores se conservan como historia, no como instrucciones actuales.
+
 Este archivo registra decisiones relevantes de producto, arquitectura e implementacion tomadas por el equipo con asistencia de ChatGPT/Codex. La IA funciono como herramienta de analisis y desarrollo; la seleccion, validacion y responsabilidad final de cada decision corresponden al equipo de TurnoSmart.
 
 ## 2026-09-22 - Alcance y arquitectura del MVP
@@ -763,11 +765,46 @@ con siete escenarios, además de lint, typecheck, format:check y git diff --chec
 
 ---
 
+## 2026-11-29 - Retiro de Azure del alcance operativo por costos
+
+**Decisión del equipo**
+
+El usuario indicó dejar la utilización de Azure por costos. La entrega utiliza
+Vercel para frontend, dos servicios Render y dos proyectos Supabase independientes
+para Dev/Production; Resend para correo y Gemini opcional. Se busca evitar consumo
+adicional de crédito y riesgo de cargos, manteniendo el alcance académico de bajo costo.
+
+**Prompt / herramienta utilizada**
+
+Codex. Actualizar la documentación de arquitectura, instalación, despliegue, costos
+y cierre para que describa esa decisión y sea coherente con el código actual.
+
+**Alternativa conservada y límites**
+
+Los artefactos de `infra/azure`, las variables del selector y el dispatch legacy
+se conservan para trazabilidad y compatibilidad; no forman parte de la operación
+vigente ni autorizan desplegar Azure. El frontend sigue requiriendo ambos orígenes
+HTTPS por contrato, aunque el selector permanezca en `false`. No se retiran
+validaciones, pruebas ni variables mediante un cambio documental.
+
+**Validación y resultado**
+
+Se contrastaron ramas, workflows, scripts npm, contratos de build y el flujo de
+invitación OWNER. Se distinguió código integrado de aceptación cloud, y registros
+históricos de pruebas de resultados actuales. Los importes de octubre no son
+saldos vigentes ni se atribuyen como gasto causado por esta decisión.
+
+No se modifican runtime, contratos, workflows ni infraestructura. No se crearon,
+apagaron o eliminaron servicios remotos ni se consultó facturación. Si la consigna
+exige evidencia específica de Azure, registrar con docentes la aceptación de esta
+alternativa; no se presume concedida ni se retoma Azure automáticamente.
+
 ## Pendientes con docentes (A10)
 
 - [ ] Se acepta CD con disparo manual (`workflow_dispatch`) como "despliegue continuo"? Registrar respuesta y fecha.
 - [ ] Cuando puede cerrarse el entorno cloud de la demo del 09/11?
 - [ ] Se acepta demo local ante una caida externa, con validacion cloud posterior?
+- [ ] Si la consigna exige Azure, registrar la aceptación de Vercel/Render/Supabase como alternativa por costos, con fecha y responsable. La decisión técnica ya está tomada; falta acreditar esa aceptación académica cuando corresponda.
 
 Consulta enviada: _fecha, canal_ · Respuesta: _fecha, quien respondio, texto resumido_
 

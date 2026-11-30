@@ -35,13 +35,15 @@ migraciones y seed y apaga los servicios. Conserva cuentas Auth, password
 original del administrador y otros schemas. No usa DATABASE_URL de la terminal.
 El seed conserva IDs y actualiza fixtures reservados.
 
-`docker:logs` muestra solo PostgreSQL/Auth/proxy. Los logs de las apps
+`docker:logs` muestra los servicios Compose (PostgreSQL/Auth/proxy/Mailpit). Los logs de las apps
 estan en la terminal de `docker:dev`. Tras cambiar codigo de shared se
-recompila automaticamente. Solo los puertos locales 3000, 4000, 54325 y
-54326 se usan. Las conexiones Docker publicadas se limitan a loopback.
+recompila automáticamente. Los puertos locales predeterminados son 3000 y 4000
+para las apps, 54325 para PostgreSQL, 54326 para Auth y 54327 para Mailpit. Los
+correos Auth locales se consultan en `http://localhost:54327`; no salen de la
+máquina. Las conexiones Docker publicadas se limitan a loopback.
 
-Los Dockerfiles de comprobacion Vercel/Render y del ZIP Azure tienen
-consumidores documentados. Se conservan como herramientas puntuales locales
+Los Dockerfiles de comprobacion Vercel/Render tienen consumidores documentados;
+el ZIP Azure se conserva sólo como antecedente histórico. Son herramientas puntuales locales
 y no forman parte del arranque de desarrollo. Las imagenes y volumenes anteriores y el stack Supabase detenido se conservan.
 Los contenedores huerfanos del mismo proyecto Compose se retiran al arrancar
 o detener, sin borrar volumenes.
@@ -49,8 +51,9 @@ o detener, sin borrar volumenes.
 ## Publicación
 
 - [Vercel](vercel/README.md) publica el frontend mediante GitHub Actions. Preview puede seguir a CI desde `dev` y PR internas elegibles. Production se inicia por dispatch.
-- [Render](render/README.md) configura el backend de Dev y el despliegue desde `dev` tras los checks. Las migraciones se aplican por separado.
-- [Azure](azure/README.md) contiene Bicep, el ZIP de la API y el procedimiento manual para validar un checkpoint temporal.
+- [Render](render/README.md) mantiene dos backends independientes: Dev desde `dev` y Production desde `main`. Production se publica mediante la [ventana controlada](../docs/production-release.md), con el mismo SHA del frontend. Las [migraciones](../docs/database-migrations.md) se aplican por separado.
+- Supabase mantiene dos proyectos separados para PostgreSQL/Auth/Cron; nunca reutilizar las credenciales de Dev en Production.
+- [Azure](azure/README.md) es un archivo histórico de Bicep/ZIP y procedimientos anteriores. Se dejó de utilizar por costos; no ejecutar ese checkpoint como parte de la entrega vigente.
 - [Supabase Cron](supabase/appointment-email-cron.sql) puede invocar al procesador de correos del backend cuando haya trabajos vencidos. La configuración de Vault y Resend se documenta en la [guía de operación](../docs/operations.md#notificaciones-de-turnos).
 
 La verificación del entorno publicado y la integración con monitoreo externo figuran en el [backlog](../docs/backlog.md).

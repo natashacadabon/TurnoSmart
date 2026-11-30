@@ -4,7 +4,15 @@ Este procedimiento está preparado, **no ejecutado**. No autoriza por sí mismo
 merges, backups cloud, migraciones ni despliegues. Ejecutar en una ventana
 autorizada, sin cambios de Main, de configuración ni otros operadores publicando.
 
-## Diagnóstico y alcance
+**Actualización de documentación del 29/11/2026:** la integración #60 ya está en
+Main `43be346` y Dev está en `cd26f71`; ambos incorporan las 16 migraciones y los
+controles descritos. No repetir ese merge por seguir los ejemplos: los comandos
+de integración son una plantilla para el próximo candidato aprobado. No se ha
+comprobado aquí que Production haya migrado/publicado esos commits. Los SHA del
+diagnóstico siguiente son el corte histórico del fallo, no las puntas actuales.
+Azure está fuera del alcance operativo por costos; sólo se usa Vercel/Render/Supabase.
+
+## Diagnóstico histórico del fallo y alcance
 
 - Main: `a5b18ee08ba02d360b428402835c5760821622b7`.
 - Dev: `50f3ac97df76973a59d6885f8c46a758ce68c52e`.
@@ -27,19 +35,20 @@ autorizada, sin cambios de Main, de configuración ni otros operadores publicand
 El parche agrega un gate backend antes de build/upload, conserva el gate final,
 revalida último CI por push y referencia vigente después de esperar la cola y
 antes de promover, y conserva un único POST de promoción. La cola frontend
-`vercel-production` no cancela ejecuciones y usa `queue: max`; checkpoint sigue
-separado. `actions: read` se usa sólo para consultar CI.
+`vercel-production` no cancela ejecuciones y usa `queue: max`; el camino legacy de
+checkpoint sigue separado pero no se usa en la entrega. `actions: read` se usa sólo para consultar CI.
 
 **Límite:** esa cola no bloquea Render ni el workflow de migraciones, cuya cola
 `database-migrate-production` sigue independiente. No existe una transacción
 distribuida ni se añadió un coordinador. La ventana exclusiva es obligatoria.
 
-## 1. Integración preparada, sin merge remoto
+## 1. Preparación de la integración de un candidato
 
 La simulación de Main + Dev con `git merge-tree --write-tree origin/main origin/dev`
 terminó sin conflictos, pero Main no es ancestro de Dev: las ramas tienen commits
 propios y se debe preservar ambos historiales con merge commit. La comparación contiene tres
-migraciones adicionales y 78 archivos; no implica que estén publicados en Main.
+migraciones adicionales y 78 archivos en aquel corte. La PR #60 posterior integró
+82 archivos, incluidos el parche y este runbook. Tenerlos en Main no acredita su publicación.
 Repetir la simulación si cambian las ramas o después de integrar este parche a Dev.
 
 **Antes del merge**, el responsable debe poner **Auto-Deploy Off sólo en Render
@@ -141,7 +150,8 @@ no continuar. No registrar conexiones ni datos en PRs o logs.
 
 ## 3. Migraciones del candidato (sólo workflow existente)
 
-Main actual contiene 13 migraciones; Dev contiene 16. Las tres diferencias son:
+Antes de #60, Main contenía 13 migraciones y Dev 16. Actualmente ambas ramas
+incorporan 16; las tres que incorporó esa integración son:
 
 - `20261126000300_close_data_api_access`
 - `20261127000100_unique_platform_admin_email`
@@ -214,7 +224,8 @@ gh run list --repo $Repo --workflow frontend-deploy.yml --commit $CandidateSha -
 
 Esperar el run correcto y exigir todos los gates, incluida promoción y dominios.
 Usa `vercel-production`, `VERCEL_PRODUCTION_BRANCH=main` a nivel repositorio y
-secrets existentes. No tocar Vercel Hobby, checkpoint Azure Preview, Dev ni Supabase.
+secrets existentes. Conservar Vercel Hobby, Dev y Supabase separados. No seleccionar
+el checkpoint legacy Azure; sigue en el código pero está fuera de la operación vigente.
 No basta upload READY. Ante timeout o aserción **después** del POST, consultar job y
 dominios en Vercel antes de reintentar; puede haber publicado aunque falle el run.
 
