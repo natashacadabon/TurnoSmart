@@ -194,12 +194,6 @@ export async function promoteProduction(
           'meta.turnosmartMergeSha': assigned?.meta?.turnosmartMergeSha === env.GITHUB_SHA,
           aliasAssigned: assigned?.aliasAssigned === true,
           aliasError: !assigned?.aliasError,
-          alias:
-            Array.isArray(assigned?.alias) &&
-            assigned.alias.length > 0 &&
-            assigned.alias.every(
-              (name) => typeof name === 'string' && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(name),
-            ),
         };
         const failed = Object.keys(checks).filter((key) => !checks[key]);
         assert(
@@ -208,7 +202,22 @@ export async function promoteProduction(
             `fase=verificación posterior; campos inválidos=${failed.join(', ')}. ` +
             'Vercel informó job succeeded; consultar el estado antes de reintentar.',
         );
-        return `https://${assigned.alias[0]}`;
+        // deployment.alias describe la creación y puede seguir vacío tras --skip-domain.
+        // Consultar asignaciones actuales del ID candidato, nunca aliases globales del equipo.
+        const result = await api(`/v2/deployments/${deployment.id}/aliases`);
+        assert(
+          Array.isArray(result?.aliases) &&
+            result.aliases.every(
+              (item) =>
+                typeof item?.alias === 'string' &&
+                /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(item.alias),
+            ),
+          'La promoción no confirmó los dominios Production del deployment candidato; ' +
+            'fase=verificación posterior; campos inválidos=alias. Consultar el estado antes de reintentar.',
+        );
+        const direct = result.aliases.filter((item) => !item.redirect);
+        if (direct.length > 0) return `https://${direct[0].alias}`;
+        // Si la lectura aún no refleja dominios, continuar el polling sin repetir el POST.
       }
     }
     if (attempt < 35) await pause(5000);
