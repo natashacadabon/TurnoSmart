@@ -44,7 +44,7 @@ jobs:
       - name: Resolve frontend runtime
         id: runtime
         env:
-          VERCEL_FRONTEND_RUNTIME: ${{ vars.VERCEL_FRONTEND_RUNTIME }}
+          VERCEL_FRONTEND_RUNTIME: ${{ vars.VERCEL_FRONTEND_RUNTIME_PREVIEW || vars.VERCEL_FRONTEND_RUNTIME || 'native' }}
         run: node infra/vercel/container/container.mjs runtime >> "$GITHUB_OUTPUT"
 
       - name: Select eligible revision

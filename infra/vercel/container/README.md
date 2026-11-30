@@ -3,8 +3,10 @@
 Alternativa **opcional** al despliegue nativo de Next.js en Vercel. Reutiliza la imagen de
 producción `infra/frontend/Dockerfile` (Node 22, multi-stage, usuario `node`, runtime mínimo,
 standalone) y los mismos workflows `Frontend preview` y `Frontend deploy`. El runtime se elige
-con la variable de repositorio `VERCEL_FRONTEND_RUNTIME`; vacía o `native` conserva el
-despliegue `--prebuilt` actual sin ningún cambio de comportamiento.
+con `VERCEL_FRONTEND_RUNTIME_PREVIEW` para Preview (incluido el checkpoint Azure) y
+`VERCEL_FRONTEND_RUNTIME_PRODUCTION` para Production. Cada selector usa primero su variable,
+luego `VERCEL_FRONTEND_RUNTIME` por compatibilidad y finalmente `native`. El despliegue
+`--prebuilt` se conserva cuando el valor efectivo es `native`.
 
 > **Estado al 2026-11-30: no activar todavía.** La ruta de contenedor está implementada, pero
 > queda bloqueada por el gate Trivy de la imagen (ver [Bloqueos actuales](#bloqueos-actuales)).
@@ -30,7 +32,7 @@ y **no** tiene un flag para desplegar una imagen existente (`deploy --image` no 
 
 | Tema                               | Documentado                                                                                                         | Decisión en este repo                                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Estado / planes                    | Beta, todos los planes                                                                                              | Ruta opcional detrás de `VERCEL_FRONTEND_RUNTIME`; nativo por defecto                                          |
+| Estado / planes                    | Beta, todos los planes                                                                                              | Selectores independientes Preview/Production, fallback legacy y `native` por defecto                           |
 | Detección                          | `Dockerfile`/`Containerfile` en la raíz del proyecto; `Dockerfile.vercel` o framework `container` fuerzan el preset | Se sube un contexto mínimo con `apps/frontend/Dockerfile.vercel` y `vercel.json` (`"framework": "container"`)  |
 | Contexto de build / Root Directory | No documentado si el contexto puede salir del Root Directory                                                        | El build real (monorepo, `package-lock.json`, `packages/shared`) ocurre en Actions con el contexto de la raíz  |
 | Build args / `NEXT_PUBLIC_*`       | No documentado que las Environment Variables lleguen como `ARG`                                                     | Actions pasa como `--build-arg` solo los `NEXT_PUBLIC_*` ya sanitizados por `prepare`; nunca secretos          |
@@ -56,7 +58,7 @@ y **no** tiene un flag para desplegar una imagen existente (`deploy --image` no 
 Se conserva un único proyecto Vercel, con su Root Directory, ID, aliases y CORS dinámico de Render
 Dev. Solo cambia el artefacto que se sube:
 
-1. **`select`** (scripts confiables) resuelve `VERCEL_FRONTEND_RUNTIME` una sola vez por run.
+1. **`select`** (scripts confiables) resuelve el selector Preview una sola vez por run.
 2. **`settings`** sin cambios: `vercel pull` y sanitización a `NEXT_PUBLIC_*`.
 3. **`build`** (código de la PR, sin secretos ni environment):
    `infra/frontend/build-image.sh` → `docker build` con build args públicos → smoke
@@ -188,25 +190,40 @@ Configurar cada scope por separado en **Settings → Environment Variables**:
 
 | Nombre                                                                                              | Tipo                          | Valor                                                                    |
 | --------------------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------ |
-| `VERCEL_FRONTEND_RUNTIME`                                                                           | Variable de repositorio       | Vacía/`native` (por defecto). `container` solo para activar              |
+| `VERCEL_FRONTEND_RUNTIME_PREVIEW`                                                                   | Variable de repositorio       | `native` o `container`; controla Preview y checkpoint Azure              |
+| `VERCEL_FRONTEND_RUNTIME_PRODUCTION`                                                                | Variable de repositorio       | `native` o `container`; controla Production                              |
+| `VERCEL_FRONTEND_RUNTIME`                                                                           | Variable de repositorio       | Fallback legacy cuando el selector específico está vacío                 |
 | `VERCEL_VCR_IMAGE`                                                                                  | Variable de repositorio       | `vcr.vercel.com/<team-slug>/<project-name>/frontend` (sin tag ni digest) |
 | `VERCEL_TOKEN`                                                                                      | Secret de cada environment    | Sin cambios; también autentica `vcr login`                               |
 | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `EXPECTED_*`, `VERCEL_CD_ENABLED`, `VERCEL_PRODUCTION_BRANCH` | Variables                     | Sin cambios                                                              |
 | `VERCEL_AUTOMATION_BYPASS`                                                                          | Secret de `vercel-production` | Sin cambios (opcional)                                                   |
 
 - No se requiere `id-token: write`, ni una política OIDC de VCR, ni `vercel/vcr-action`.
-- `VERCEL_FRONTEND_RUNTIME` y `VERCEL_VCR_IMAGE` deben ser **variables de repositorio**, porque
+- Los selectores de runtime, el fallback legacy y `VERCEL_VCR_IMAGE` deben ser **variables de repositorio**, porque
   los leen `select` y `deploy`. Si se definen también en un environment, el valor del
   environment prevalece; no hacerlo.
 - Un valor inválido (`Container`, `docker`, con espacios) hace fallar el run en lugar de elegir
   un runtime por omisión.
+
+Para probar contenedores sin cambiar el runtime de Production:
+
+```text
+VERCEL_FRONTEND_RUNTIME_PREVIEW=container
+VERCEL_FRONTEND_RUNTIME_PRODUCTION=native
+```
+
+Un `native` explícito prevalece incluso si el fallback legacy vale `container`.
+Si un selector específico está vacío, sigue heredando el legacy: antes de retirarlo,
+configurar ambos selectores explícitamente. Si todos están ausentes/vacíos, ambos usan `native`.
+Un selector inválido no recurre al legacy. `VERCEL_VCR_IMAGE` y los secretos permanecen iguales.
 
 ## Activación y validación
 
 Solo después de resolver los [bloqueos actuales](#bloqueos-actuales):
 
 1. Configurar `PORT`, el repositorio VCR y `VERCEL_VCR_IMAGE` (ver arriba).
-2. Definir `VERCEL_FRONTEND_RUNTIME=container` y abrir una **PR interna de prueba** con un cambio
+2. Definir `VERCEL_FRONTEND_RUNTIME_PREVIEW=container` y mantener
+   `VERCEL_FRONTEND_RUNTIME_PRODUCTION=native`; abrir una **PR interna de prueba** con un cambio
    de frontend. Verificar en **Actions → Frontend preview**:
    - `build`: «Build and smoke test container image» aprobado.
    - `deploy`: Trivy aprobado y artefacto `frontend-trivy-preview` sin bloqueos; push con tag igual
@@ -224,7 +241,8 @@ Solo después de resolver los [bloqueos actuales](#bloqueos-actuales):
    Revisar **Logs**: el contenedor no debe reportar `EROFS`/`EACCES`.
 6. Hacer un segundo push a la PR: nuevo digest y alias estable sin cambios. Al cerrar la PR,
    **Clean up PR preview** elimina sus deployments.
-7. Production: con `main` actualizado y CI aprobada, ejecutar **Frontend deploy** (`render`,
+7. Production: sólo al habilitarla explícitamente con `VERCEL_FRONTEND_RUNTIME_PRODUCTION=container`,
+   con `main` actualizado y CI aprobada, ejecutar **Frontend deploy** (`render`,
    `vercel`, Hobby confirmado). Verificar `published`, backend `/health` + `/ready` y `promote`.
    Repetir el punto 4 sobre el dominio de Production.
 
@@ -234,8 +252,10 @@ El despliegue nativo no se modificó y comparte proyecto:
 
 1. **Inmediato**: Vercel → Deployments → **Instant Rollback** al Production anterior. Puede ser
    un deployment nativo; Hobby admite volver al inmediatamente anterior.
-2. **Pipeline**: borrar `VERCEL_FRONTEND_RUNTIME` (o fijarlo en `native`) y volver a ejecutar
+2. **Pipeline**: fijar `VERCEL_FRONTEND_RUNTIME_PRODUCTION=native` y volver a ejecutar
    **Frontend deploy** desde `main`. El build `--prebuilt` nativo no depende de VCR ni de `PORT`.
+   Para Preview, fijar `VERCEL_FRONTEND_RUNTIME_PREVIEW=native`. No basta con borrar el selector
+   si `VERCEL_FRONTEND_RUNTIME=container` todavía está configurada.
 3. **Pausa**: `VERCEL_CD_ENABLED=false` y cancelar los runs en curso, como en el procedimiento nativo.
 4. Opcional: eliminar `PORT` del proyecto y las imágenes VCR sin uso:
 

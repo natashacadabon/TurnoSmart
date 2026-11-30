@@ -100,8 +100,10 @@ Todos los hallazgos quedan en reportes sanitizados durante tres días como artef
 del proveedor y no se cachea como artefacto de GitHub.
 
 `build-image.sh` (build + smoke) e `infra/security/trivy-scan.sh` (Trivy + gate) reutilizan
-exactamente estos comandos. Los workflows de Vercel los usan solo con
-`VERCEL_FRONTEND_RUNTIME=container`; ver [../vercel/container/README.md](../vercel/container/README.md).
+exactamente estos comandos. Los workflows de Vercel los usan solo cuando
+el selector efectivo del entorno es `container`: `VERCEL_FRONTEND_RUNTIME_PREVIEW` o
+`VERCEL_FRONTEND_RUNTIME_PRODUCTION`, con fallback legacy y luego `native`.
+Ver [../vercel/container/README.md](../vercel/container/README.md).
 
 El escáner dispone de un tmpfs de 2 GiB para descargar/descomprimir su base de vulnerabilidades;
 no comparte el tmpfs de 64 MiB del frontend. La caché de Trivy reside en disco temporal del runner.
