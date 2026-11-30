@@ -123,6 +123,7 @@ export function readSeedConfig(env: NodeJS.ProcessEnv) {
     anonKey: env.SUPABASE_ANON_KEY,
     password: env.SEED_ADMIN_PASSWORD,
     projectRef,
+    dockerLocal: hostLocal || compose,
   };
 }
 

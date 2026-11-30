@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { AppError } from '../../lib/errors.js';
+import { sendInvitationEmail, type InvitationEmail } from './invitation-email.js';
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -115,7 +116,10 @@ function toInvitation(
 }
 
 export class PrismaAdminRepository implements AdminRepository {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly invitationEmail?: InvitationEmail,
+  ) {}
 
   private async getBusiness(businessId: string) {
     const business = await this.prisma.business.findUnique({
@@ -196,7 +200,7 @@ export class PrismaAdminRepository implements AdminRepository {
     });
     const rows = await this.prisma.ownerInvitation.findMany({
       where: { businessId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,
         businessId: true,
@@ -207,10 +211,21 @@ export class PrismaAdminRepository implements AdminRepository {
         createdAt: true,
       },
     });
-    return rows.map((row) => toInvitation(row));
+    const latest = new Map<string, OwnerInvitationRecord>();
+    for (const row of rows) {
+      const current = latest.get(row.email);
+      if (!current || (row.status === 'PENDING' && current.status !== 'PENDING'))
+        latest.set(row.email, toInvitation(row));
+    }
+    return [...latest.values()];
   }
 
   async inviteOwner(businessId: string, input: { email: string; fullName: string | null }) {
+    if (!this.invitationEmail)
+      throw new AppError(
+        'INTERNAL_ERROR',
+        'El envío de invitaciones no está configurado. Configurá Resend antes de invitar.',
+      );
     const business = await this.getBusiness(businessId);
     if (!business.active)
       throw new AppError('CONFLICT', 'No se puede invitar en un negocio inactivo');
@@ -223,6 +238,7 @@ export class PrismaAdminRepository implements AdminRepository {
 
     const token = randomBytes(32).toString('base64url');
     const row = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM businesses WHERE id = ${businessId}::uuid FOR UPDATE`;
       await tx.ownerInvitation.updateMany({
         where: { businessId, email, status: 'PENDING' },
         data: { status: 'REVOKED', revokedAt: new Date() },
@@ -246,7 +262,9 @@ export class PrismaAdminRepository implements AdminRepository {
         },
       });
     });
-    return toInvitation(row, token);
+    const invitation = toInvitation(row, token);
+    await sendInvitationEmail(this.invitationEmail, invitation, business.name);
+    return invitation;
   }
 
   async resendInvitation(businessId: string, invitationId: string) {
@@ -256,10 +274,6 @@ export class PrismaAdminRepository implements AdminRepository {
     });
     if (!old) throw new AppError('NOT_FOUND', 'Invitación no encontrada');
     if (old.status === 'ACCEPTED') throw new AppError('CONFLICT', 'La invitación ya fue aceptada');
-    await this.prisma.ownerInvitation.update({
-      where: { id: invitationId },
-      data: { status: 'REVOKED', revokedAt: new Date() },
-    });
     return this.inviteOwner(businessId, { email: old.email, fullName: old.fullName });
   }
 
